@@ -2,7 +2,7 @@
 
 A simulated car rental system: reserve a sedan, SUV or van from a chosen date and time for a number of days, from a limited fleet that is never overbooked.
 
-Built for [this technical assessment](docs/requirements/Technical_Assessment.pdf) with Java 21, Spring Boot 4.2 and an in-memory H2 database.
+Built for a technical assessment (its requirements are [listed below](#the-assessment-requirement-by-requirement)) with Java 21, Spring Boot 4.2 and an in-memory H2 database.
 
 ## Quick start
 

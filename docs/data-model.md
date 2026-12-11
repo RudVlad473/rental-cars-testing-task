@@ -1,6 +1,6 @@
 # Car Rental: data model
 
-Source of requirements: [`requirements/Technical_Assessment.pdf`](requirements/Technical_Assessment.pdf).
+The requirements of the technical assessment:
 
 | # | Requirement in the assessment |
 |---|---|

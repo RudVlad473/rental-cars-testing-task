@@ -32,3 +32,6 @@ Thumbs.db
 .serena/
 
 .scratch/
+
+# The assessment brief belongs to the company that set it; keep it local.
+docs/requirements/
