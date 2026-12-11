@@ -43,8 +43,8 @@ erDiagram
         uuid id PK
         varchar car_type_code FK "NOT NULL"
         varchar customer_email "NOT NULL"
-        timestamp start_at "NOT NULL, inclusive"
-        timestamp end_at "NOT NULL, exclusive, CHECK > start_at"
+        timestamptz start_at "NOT NULL, inclusive, UTC"
+        timestamptz end_at "NOT NULL, exclusive, UTC, CHECK > start_at"
     }
 ```
 
@@ -55,12 +55,13 @@ Index: `reservation (car_type_code, start_at, end_at)`, for the overlap query.
 | # | Invariant | Enforced by |
 |---|---|---|
 | I1 | At every instant, the reservations of a type that cover it number at most that type's `fleet_size` | Application: in one `READ COMMITTED` transaction, lock the `car_type` row (`SELECT ... FOR UPDATE`) **before** reading any reservation, then check and insert |
-| I2 | A reservation lasts a whole number of days, at least 1 | Application: `end_at = start_at + days` (same clock time, `days` days later) |
+| I2 | A reservation lasts a whole number of days, from 1 to 365 | Application: `end_at = start_at + days * 24h` |
 | I3 | `end_at > start_at` | `CHECK` |
 | I4 | `fleet_size >= 0` | `CHECK` |
 | I5 | `code` is one of the three types | `CHECK` in the database, enum in code |
-| I6 | A reservation does not start in the past at the time it is made | Application, against an injected `java.time.Clock` |
+| I6 | A reservation starts no earlier than 5 minutes before, and no later than 365 days after, the time it is made. The 5 minutes let a "right now" request survive the trip to the server | Application, against an injected `java.time.Clock` |
 | I7 | A reservation has a well-formed customer email | `NOT NULL` in the database, format validated by the application |
+| I8 | A start time has whole minutes (no seconds or fractions), so one rental's end can meet the next one's start exactly | Application |
 
 I1 spans several rows, so no plain column constraint can express it. The isolation level matters: under `SERIALIZABLE`, H2 lets a transaction that waited for the lock keep reading its old snapshot, miss the booking just committed, and overbook.
 
@@ -106,10 +107,18 @@ Considered and rejected:
 
 ## Assumptions
 
-- A rental of N days ends at the same clock time N days after it starts.
-- One location, one time zone; timestamps are local. A rental that crosses a daylight-saving change is therefore an hour longer or shorter in elapsed time.
+- All times are UTC instants. Clients send an offset or `Z`; a time without one is rejected.
+- A rental of N days lasts exactly N × 24 hours. Across a daylight-saving change the local return time therefore differs from the pickup time by an hour.
+- One location.
 - No turnaround time between a return and the next pickup.
 - A customer may hold any number of reservations, including overlapping ones.
+
+## Known limitations
+
+- **Retried requests are not deduplicated.** A client that resends after a timeout gets a second reservation, which cannot be told apart from wanting two cars.
+- **Late returns are not modelled.** Every car is assumed back at `end_at`.
+- **Cars cannot be taken out of service for a period.** `fleet_size` is a single number.
+- **No per-customer limit.** One email can reserve the whole fleet.
 
 ## Decisions
 
