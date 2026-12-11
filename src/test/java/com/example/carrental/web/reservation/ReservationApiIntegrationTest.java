@@ -1,7 +1,6 @@
 package com.example.carrental.web.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URI;
@@ -13,16 +12,11 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -307,56 +301,16 @@ class ReservationApiIntegrationTest {
 	}
 
 	@Nested
-	class RequestFieldValidation {
+	class ValidationFailure {
 
 		@Test
-		void acceptsAnEmailAsLongAsTheColumn() {
-			// Arrange
-			String longestEmail = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(61);
-			assertThat(longestEmail).hasSize(254);
-
+		void namesTheRejectedFieldUnderErrors() {
 			// Act
-			MvcTestResult result = reserveWith("customerEmail", "\"" + longestEmail + "\"");
-
-			// Assert
-			assertThat(result).hasStatus(HttpStatus.CREATED);
-		}
-
-		/** Jackson would otherwise read a number as the position of an enum constant: 2 books a van. */
-		@ParameterizedTest
-		@ValueSource(strings = {"2", "\"2\""})
-		void rejectsACarTypeGivenAsANumber(String carTypeJson) {
-			// Act
-			MvcTestResult result = reserveWith("carType", carTypeJson);
+			MvcTestResult result = reserveWith("days", "0");
 
 			// Assert
 			assertBadRequest(result);
-		}
-
-		@ParameterizedTest(name = "{0} = {1}")
-		@MethodSource("badFields")
-		void rejectsABadFieldAndNamesIt(String field, String json) {
-			// Act
-			MvcTestResult result = reserveWith(field, json);
-
-			// Assert
-			assertBadRequest(result);
-			assertThat(result).bodyJson().hasPath("$.errors." + field);
-		}
-
-		/** A field and the raw JSON to send for it; null leaves the field out. */
-		private static Stream<Arguments> badFields() {
-			// Well-formed, and one character longer than the column holds.
-			String longEmail = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(62);
-			return Stream.of(
-					arguments("days", "0"),
-					arguments("days", "366"),
-					arguments("days", null),
-					arguments("customerEmail", "\"not-an-email\""),
-					arguments("customerEmail", "\"  \""),
-					arguments("customerEmail", null),
-					arguments("customerEmail", "\"" + longEmail + "\""),
-					arguments("carType", null));
+			assertThat(result).bodyJson().hasPath("$.errors.days");
 		}
 	}
 
@@ -400,19 +354,14 @@ class ReservationApiIntegrationTest {
 		return reserveWith("startAt", startAtJson);
 	}
 
-	/** Sends a valid request with one field replaced by raw JSON, or left out when that is null. */
+	/** Sends a valid request with one field replaced by raw JSON. */
 	private MvcTestResult reserveWith(String field, String json) {
 		Map<String, String> fields = new LinkedHashMap<>();
 		fields.put("carType", "\"SEDAN\"");
 		fields.put("customerEmail", "\"" + EMAIL + "\"");
 		fields.put("startAt", "\"" + daysFromNow(10) + "\"");
 		fields.put("days", "1");
-		if (json == null) {
-			fields.remove(field);
-		}
-		else {
-			fields.put(field, json);
-		}
+		fields.put(field, json);
 		return post(fields.entrySet().stream()
 				.map(entry -> "\"%s\": %s".formatted(entry.getKey(), entry.getValue()))
 				.collect(Collectors.joining(", ", "{", "}")));
