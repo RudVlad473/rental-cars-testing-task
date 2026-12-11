@@ -7,6 +7,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
@@ -59,6 +60,66 @@ class ReservationApiIntegrationTest {
 		assertThat(fetched).hasStatusOk().bodyJson().extractingPath("$.id").isEqualTo(id);
 		assertThat(Instant.parse(read(fetched, "$.startAt"))).isEqualTo(start);
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class)).isEqualTo(1);
+	}
+
+	@Test
+	void rejectsTheFourthSedanForTheSamePeriod() {
+		Instant start = daysFromNow(20);
+		for (int sedan = 1; sedan <= 3; sedan++) {
+			assertThat(reserve("SEDAN", start, 2)).hasStatus(HttpStatus.CREATED);
+		}
+
+		MvcTestResult rejected = reserve("SEDAN", start, 2);
+
+		assertNoCarAvailable(rejected);
+		assertThat(rejected).bodyText().doesNotContain(EMAIL);
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class)).isEqualTo(3);
+	}
+
+	@Test
+	void rejectsASecondVanForTheSamePeriod() {
+		Instant start = daysFromNow(30);
+		assertThat(reserve("VAN", start, 2)).hasStatus(HttpStatus.CREATED);
+
+		assertNoCarAvailable(reserve("VAN", start, 2));
+	}
+
+	@Test
+	void acceptsAPickupAtTheInstantTheCarIsReturned() {
+		Instant start = daysFromNow(40);
+
+		assertThat(reserve("VAN", start, 1)).hasStatus(HttpStatus.CREATED);
+		assertThat(reserve("VAN", start.plus(Duration.ofDays(1)), 1)).hasStatus(HttpStatus.CREATED);
+	}
+
+	@Test
+	void judgesAvailabilityByPeakUseNotByTheNumberOfOverlappingReservations() {
+		Instant start = daysFromNow(50);
+		assertThat(reserve("SUV", start, 1)).hasStatus(HttpStatus.CREATED);
+		assertThat(reserve("SUV", start.plus(Duration.ofDays(2)), 1)).hasStatus(HttpStatus.CREATED);
+
+		// Overlaps both bookings above, but they never overlap each other: one of the two SUVs is free.
+		assertThat(reserve("SUV", start, 3)).hasStatus(HttpStatus.CREATED);
+
+		// Now both SUVs are taken on the first day.
+		assertNoCarAvailable(reserve("SUV", start, 1));
+	}
+
+	@Test
+	void answersAnUnknownReservationIdWithProblemDetails() {
+		MvcTestResult result = mvc.get().uri("/api/reservations/{id}", UUID.randomUUID()).exchange();
+
+		assertThat(result)
+				.hasStatus(HttpStatus.NOT_FOUND)
+				.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+	}
+
+	private static void assertNoCarAvailable(MvcTestResult result) {
+		assertThat(result)
+				.hasStatus(HttpStatus.CONFLICT)
+				.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+		assertThat(result).bodyJson().extractingPath("$.status").isEqualTo(409);
+		assertThat(result).bodyJson().extractingPath("$.title").isEqualTo("No car available");
 	}
 
 	private MvcTestResult reserve(String carType, Instant start, int days) {

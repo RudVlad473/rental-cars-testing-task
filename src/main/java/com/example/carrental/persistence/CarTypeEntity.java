@@ -16,6 +16,11 @@ public class CarTypeEntity {
 	protected CarTypeEntity() {
 	}
 
+	public CarTypeEntity(String code, int fleetSize) {
+		this.code = code;
+		this.fleetSize = fleetSize;
+	}
+
 	public String getCode() {
 		return code;
 	}
