@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -217,6 +218,13 @@ class ReservationApiIntegrationTest {
 	@Test
 	void rejectsAFractionalNumberOfDays() {
 		assertBadRequest(reserveWith("days", "1.5"));
+	}
+
+	/** Jackson would otherwise read a number as the position of an enum constant: 2 books a van. */
+	@ParameterizedTest
+	@ValueSource(strings = {"2", "\"2\""})
+	void rejectsACarTypeGivenAsANumber(String carTypeJson) {
+		assertBadRequest(reserveWith("carType", carTypeJson));
 	}
 
 	@ParameterizedTest(name = "{0} = {1}")
