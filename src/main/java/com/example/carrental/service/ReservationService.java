@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.example.carrental.domain.BookingWindow;
 import com.example.carrental.domain.CarType;
 import com.example.carrental.domain.FleetSchedule;
 import com.example.carrental.domain.RentalPeriod;
@@ -42,6 +43,8 @@ public class ReservationService {
 	@Transactional(isolation = Isolation.READ_COMMITTED)
 	public Reservation reserve(CarType carType, String customerEmail, Instant startAt, int days) {
 		RentalPeriod period = RentalPeriod.ofDays(startAt, days);
+		BookingWindow.around(clock.instant()).requireAdmits(period.start());
+
 		CarTypeEntity lockedType = carTypes.findByCodeForUpdate(carType.name())
 				.orElseThrow(() -> new IllegalStateException("Car type is not seeded: " + carType));
 
