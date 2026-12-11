@@ -10,6 +10,7 @@ import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class RentalPeriodTest {
 
@@ -33,6 +34,7 @@ class RentalPeriodTest {
 			"2030-01-10T10:00:00Z, 1",
 			"2030-01-10T10:00:00Z, 2",
 			"2030-01-10T10:00:00Z, 30",
+			"2030-01-10T10:00:00Z, 365",
 			// The eve of a European daylight-saving change: UTC has none.
 			"2030-03-30T10:00:00Z, 1",
 			"2030-03-30T10:00:00Z, 2",
@@ -41,6 +43,14 @@ class RentalPeriodTest {
 		RentalPeriod period = RentalPeriod.ofDays(start, days);
 
 		assertThat(Duration.between(start, period.end())).isEqualTo(Duration.ofHours(24L * days));
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {-1, 0, 366})
+	void rejectsARentalOutside1To365Days(int days) {
+		assertThatExceptionOfType(InvalidReservationException.class)
+				.isThrownBy(() -> RentalPeriod.ofDays(START, days))
+				.withMessageContaining("days");
 	}
 
 	@Test

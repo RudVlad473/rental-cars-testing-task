@@ -1,6 +1,7 @@
 package com.example.carrental.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URI;
@@ -8,11 +9,18 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -182,6 +190,50 @@ class ReservationApiIntegrationTest {
 		assertBadRequest(reserve("SEDAN", daysFromNow(400), 1));
 	}
 
+	@Test
+	void acceptsARentalOfOneDay() {
+		assertThat(reserve("SEDAN", daysFromNow(10), 1)).hasStatus(HttpStatus.CREATED);
+	}
+
+	@Test
+	void acceptsARentalOf365Days() throws Exception {
+		Instant start = daysFromNow(10);
+
+		MvcTestResult created = reserve("SEDAN", start, 365);
+
+		assertThat(created).hasStatus(HttpStatus.CREATED);
+		assertThat(Instant.parse(read(created, "$.endAt"))).isEqualTo(start.plus(Duration.ofHours(8760)));
+	}
+
+	@Test
+	void rejectsAFractionalNumberOfDays() {
+		assertBadRequest(reserveWith("days", "1.5"));
+	}
+
+	@ParameterizedTest(name = "{0} = {1}")
+	@MethodSource("badFields")
+	void rejectsABadFieldAndNamesIt(String field, String json) {
+		MvcTestResult result = reserveWith(field, json);
+
+		assertBadRequest(result);
+		assertThat(result).bodyJson().hasPath("$.errors." + field);
+	}
+
+	/** A field and the raw JSON to send for it; {@code null} leaves the field out. */
+	private static Stream<Arguments> badFields() {
+		// Well-formed, and one character longer than the column holds.
+		String longEmail = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(62);
+		return Stream.of(
+				arguments("days", "0"),
+				arguments("days", "366"),
+				arguments("days", null),
+				arguments("customerEmail", "\"not-an-email\""),
+				arguments("customerEmail", "\"  \""),
+				arguments("customerEmail", null),
+				arguments("customerEmail", "\"" + longEmail + "\""),
+				arguments("carType", null));
+	}
+
 	private static void assertBadRequest(MvcTestResult result) {
 		assertThat(result)
 				.hasStatus(HttpStatus.BAD_REQUEST)
@@ -204,9 +256,25 @@ class ReservationApiIntegrationTest {
 
 	/** Takes {@code startAt} as raw JSON, so a test can send a number or a malformed string. */
 	private MvcTestResult reserveStartingAt(String startAtJson) {
-		return post("""
-				{"carType": "SEDAN", "customerEmail": "%s", "startAt": %s, "days": 1}
-				""".formatted(EMAIL, startAtJson));
+		return reserveWith("startAt", startAtJson);
+	}
+
+	/** Sends a valid request with one field replaced by raw JSON, or left out when that is {@code null}. */
+	private MvcTestResult reserveWith(String field, String json) {
+		Map<String, String> fields = new LinkedHashMap<>();
+		fields.put("carType", "\"SEDAN\"");
+		fields.put("customerEmail", "\"" + EMAIL + "\"");
+		fields.put("startAt", "\"" + daysFromNow(10) + "\"");
+		fields.put("days", "1");
+		if (json == null) {
+			fields.remove(field);
+		}
+		else {
+			fields.put(field, json);
+		}
+		return post(fields.entrySet().stream()
+				.map(entry -> "\"%s\": %s".formatted(entry.getKey(), entry.getValue()))
+				.collect(Collectors.joining(", ", "{", "}")));
 	}
 
 	private MvcTestResult post(String body) {
