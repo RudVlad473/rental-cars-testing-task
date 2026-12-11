@@ -21,10 +21,6 @@ public class CarTypeEntity {
 		this.fleetSize = fleetSize;
 	}
 
-	public String getCode() {
-		return code;
-	}
-
 	public int getFleetSize() {
 		return fleetSize;
 	}

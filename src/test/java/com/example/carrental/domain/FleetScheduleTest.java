@@ -8,6 +8,8 @@ import java.time.Instant;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class FleetScheduleTest {
 
@@ -35,16 +37,12 @@ class FleetScheduleTest {
 		assertThat(schedule.hasFreeCarFor(REQUEST)).isFalse();
 	}
 
-	@Test
-	void hasAFreeCarWhenABookingEndsAsTheRequestStarts() {
-		FleetSchedule schedule = new FleetSchedule(1, List.of(days(5, 10)));
-
-		assertThat(schedule.hasFreeCarFor(REQUEST)).isTrue();
-	}
-
-	@Test
-	void hasAFreeCarWhenABookingStartsAsTheRequestEnds() {
-		FleetSchedule schedule = new FleetSchedule(1, List.of(days(20, 25)));
+	@ParameterizedTest(name = "booking from day {0} to day {1}")
+	@CsvSource({
+			"5, 10", // ends as the request starts
+			"20, 25"}) // starts as the request ends
+	void hasAFreeCarWhenABookingOnlyTouchesTheRequest(int from, int to) {
+		FleetSchedule schedule = new FleetSchedule(1, List.of(days(from, to)));
 
 		assertThat(schedule.hasFreeCarFor(REQUEST)).isTrue();
 	}

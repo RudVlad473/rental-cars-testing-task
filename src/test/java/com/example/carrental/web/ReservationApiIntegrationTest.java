@@ -145,6 +145,7 @@ class ReservationApiIntegrationTest {
 		MvcTestResult result = reserveStartingAt("\"" + daysFromNow(10).plusSeconds(30) + "\"");
 
 		assertBadRequest(result);
+		assertThat(result).bodyJson().extractingPath("$.title").isEqualTo("Invalid reservation request");
 		assertThat(result).bodyJson().extractingPath("$.detail").asString().contains("whole minute");
 	}
 
@@ -203,6 +204,14 @@ class ReservationApiIntegrationTest {
 
 		assertThat(created).hasStatus(HttpStatus.CREATED);
 		assertThat(Instant.parse(read(created, "$.endAt"))).isEqualTo(start.plus(Duration.ofHours(8760)));
+	}
+
+	@Test
+	void acceptsAnEmailAsLongAsTheColumn() {
+		String longestEmail = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(61);
+		assertThat(longestEmail).hasSize(254);
+
+		assertThat(reserveWith("customerEmail", "\"" + longestEmail + "\"")).hasStatus(HttpStatus.CREATED);
 	}
 
 	@Test
