@@ -27,6 +27,7 @@ Thumbs.db
 
 # GSD planning artifacts and local agent state
 .planning/
+.gsd/
 .claude/
 .serena/
 

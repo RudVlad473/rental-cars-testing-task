@@ -1,6 +1,7 @@
 target/
 .git/
 .planning/
+.gsd/
 .scratch/
 .claude/
 .serena/
