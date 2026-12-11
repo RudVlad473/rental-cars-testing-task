@@ -1,0 +1,37 @@
+# Build output
+target/
+build/
+out/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+*.log
+hs_err_pid*
+replay_pid*
+
+# IDEs
+.idea/
+*.iml
+*.iws
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local config and secrets
+.env
+.env.*
+!.env.example
+
+# GSD planning artifacts and local agent state
+.planning/
+.claude/
+.serena/
+
+# Scratch work
+.scratch/
