@@ -11,7 +11,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface ReservationRepository extends JpaRepository<ReservationEntity, UUID> {
 
-	/** Reservations of the type that share at least one instant with {@code [start, end)}. */
+	/** Reservations of the type that share at least one instant with [start, end). */
 	@Query("select r from ReservationEntity r where r.carType = :carType and r.startAt < :end and r.endAt > :start")
 	List<ReservationEntity> findOverlapping(@Param("carType") CarType carType, @Param("start") Instant start,
 			@Param("end") Instant end);

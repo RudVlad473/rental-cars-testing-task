@@ -1,4 +1,3 @@
-# Build output
 target/
 build/
 out/
@@ -9,7 +8,6 @@ out/
 hs_err_pid*
 replay_pid*
 
-# IDEs
 .idea/
 *.iml
 *.iws
@@ -19,7 +17,6 @@ replay_pid*
 .settings/
 .factorypath
 
-# OS
 .DS_Store
 Thumbs.db
 
@@ -33,5 +30,4 @@ Thumbs.db
 .claude/
 .serena/
 
-# Scratch work
 .scratch/

@@ -16,14 +16,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-/**
- * Renders errors as RFC 9457 problem details. The base class covers Spring's own exceptions, such as
- * an unreadable body, a failed validation or a {@code ResponseStatusException}.
- */
+/** Renders errors as RFC 9457 problem details. The base class covers Spring's own exceptions. */
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
-	/** Adds an {@code errors} object naming each rejected field. Rejected values are not echoed. */
+	/** Adds an errors object naming each rejected field. Rejected values are not echoed. */
 	@Override
 	protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,
 			HttpHeaders headers, HttpStatusCode status, WebRequest request) {

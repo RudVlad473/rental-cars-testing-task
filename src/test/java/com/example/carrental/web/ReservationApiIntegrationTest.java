@@ -219,7 +219,7 @@ class ReservationApiIntegrationTest {
 		assertThat(result).bodyJson().hasPath("$.errors." + field);
 	}
 
-	/** A field and the raw JSON to send for it; {@code null} leaves the field out. */
+	/** A field and the raw JSON to send for it; null leaves the field out. */
 	private static Stream<Arguments> badFields() {
 		// Well-formed, and one character longer than the column holds.
 		String longEmail = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(62);
@@ -254,12 +254,12 @@ class ReservationApiIntegrationTest {
 				""".formatted(carType, EMAIL, start, days));
 	}
 
-	/** Takes {@code startAt} as raw JSON, so a test can send a number or a malformed string. */
+	/** Takes startAt as raw JSON, so a test can send a number or a malformed string. */
 	private MvcTestResult reserveStartingAt(String startAtJson) {
 		return reserveWith("startAt", startAtJson);
 	}
 
-	/** Sends a valid request with one field replaced by raw JSON, or left out when that is {@code null}. */
+	/** Sends a valid request with one field replaced by raw JSON, or left out when that is null. */
 	private MvcTestResult reserveWith(String field, String json) {
 		Map<String, String> fields = new LinkedHashMap<>();
 		fields.put("carType", "\"SEDAN\"");

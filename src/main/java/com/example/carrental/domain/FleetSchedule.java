@@ -25,7 +25,6 @@ public final class FleetSchedule {
 		this.booked = List.copyOf(booked);
 	}
 
-	/** The highest number of cars in use at any one instant of the window. */
 	public int peakOccupancy(RentalPeriod window) {
 		List<Change> changes = new ArrayList<>();
 		for (RentalPeriod period : booked) {

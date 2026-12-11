@@ -5,7 +5,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
 /**
- * The half-open interval {@code [start, end)}: a car returned at {@code end} can be picked up
+ * The half-open interval [start, end): a car returned at end can be picked up
  * again at that same instant.
  */
 public record RentalPeriod(Instant start, Instant end) {

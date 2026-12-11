@@ -10,7 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface CarTypeRepository extends JpaRepository<CarTypeEntity, String> {
 
-	/** {@code SELECT ... FOR UPDATE}: other reservations of this type wait until the transaction ends. */
+	/** SELECT ... FOR UPDATE: other reservations of this type wait until the transaction ends. */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select c from CarTypeEntity c where c.code = :code")
 	Optional<CarTypeEntity> findByCodeForUpdate(@Param("code") String code);

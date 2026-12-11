@@ -14,7 +14,7 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 
 public record CreateReservationRequest(
 		@NotNull CarType carType,
-		// 254 is the width of the column.
+		// Matches the width of the column.
 		@NotBlank @Email @Size(max = 254) String customerEmail,
 		@NotNull @JsonDeserialize(using = OffsetRequiredInstantDeserializer.class) Instant startAt,
 		@NotNull @Min(RentalPeriod.MIN_DAYS) @Max(RentalPeriod.MAX_DAYS) Integer days) {

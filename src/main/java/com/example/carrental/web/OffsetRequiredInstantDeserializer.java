@@ -10,7 +10,7 @@ import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.ValueDeserializer;
 
 /**
- * Reads an {@link Instant} only from an ISO-8601 string carrying {@code Z} or an offset. Jackson's own
+ * Reads an {@link Instant} only from an ISO-8601 string carrying Z or an offset. Jackson's own
  * deserializer would also take a number, or a numeric string, as seconds since 1970.
  */
 public class OffsetRequiredInstantDeserializer extends ValueDeserializer<Instant> {
