@@ -51,10 +51,10 @@ HTTP/1.1 409
 
 | Requirement | How it is met | Proven by |
 |---|---|---|
-| Reserve a car of a given type at a desired date and time for a given number of days | `POST /api/reservations` → [`ReservationService`](src/main/java/com/example/carrental/service/ReservationService.java), with the period modelled as [`RentalPeriod`](src/main/java/com/example/carrental/domain/RentalPeriod.java) | [`ReservationServiceTest`](src/test/java/com/example/carrental/service/ReservationServiceTest.java), [`RentalPeriodTest`](src/test/java/com/example/carrental/domain/RentalPeriodTest.java) |
-| Three types of cars: Sedan, SUV, van | [`CarType`](src/main/java/com/example/carrental/domain/CarType.java), enforced again by a database constraint | [`ReservationApiIntegrationTest`](src/test/java/com/example/carrental/web/ReservationApiIntegrationTest.java) |
-| The number of cars of each type is limited | Fleet of 3 sedans, 2 SUVs, 1 van ([`data.sql`](src/main/resources/data.sql)); [`FleetSchedule`](src/main/java/com/example/carrental/domain/FleetSchedule.java) decides availability | [`FleetScheduleTest`](src/test/java/com/example/carrental/domain/FleetScheduleTest.java), [`ReservationConcurrencyTest`](src/test/java/com/example/carrental/service/ReservationConcurrencyTest.java) |
-| Unit tests prove the system satisfies the requirements | Plain unit tests for the domain and the service, plus API and concurrency tests against the real database | `./mvnw verify` |
+| Reserve a car of a given type at a desired date and time for a given number of days | `POST /api/reservations` → [`ReservationService`](src/main/java/com/example/carrental/service/reservation/ReservationService.java), with the period modelled as [`RentalPeriodModel`](src/main/java/com/example/carrental/domain/reservation/RentalPeriodModel.java) | [`ReservationServiceTest`](src/test/java/com/example/carrental/service/reservation/ReservationServiceTest.java), [`RentalPeriodModelTest`](src/test/java/com/example/carrental/domain/reservation/RentalPeriodModelTest.java) |
+| Three types of cars: Sedan, SUV, van | [`CarTypeEnum`](src/main/java/com/example/carrental/domain/cartype/CarTypeEnum.java), enforced again by a database constraint | [`ReservationApiIntegrationTest`](src/test/java/com/example/carrental/web/reservation/ReservationApiIntegrationTest.java), [`CreateReservationRequestTest`](src/test/java/com/example/carrental/web/reservation/CreateReservationRequestTest.java) |
+| The number of cars of each type is limited | Fleet of 3 sedans, 2 SUVs, 1 van ([`data.sql`](src/main/resources/data.sql)); [`FleetAvailabilityPolicy`](src/main/java/com/example/carrental/domain/reservation/FleetAvailabilityPolicy.java) decides availability | [`FleetAvailabilityPolicyTest`](src/test/java/com/example/carrental/domain/reservation/FleetAvailabilityPolicyTest.java), [`ReservationConcurrencyTest`](src/test/java/com/example/carrental/service/reservation/ReservationConcurrencyTest.java) |
+| Unit tests prove the system satisfies the requirements | Unit tests for the domain, the service and the request's field rules, plus API and concurrency tests against the real database | `./mvnw verify` |
 | Object-oriented principles | Booking rules live in small domain objects with no framework dependency; web, service and persistence layers sit around them | [`domain/`](src/main/java/com/example/carrental/domain) |
 | Note known limitations and tradeoffs | [Below](#tradeoffs) | |
 
@@ -70,7 +70,7 @@ booking B              |==|
 request      |=============|
 ```
 
-Two bookings overlap the request, but never each other, so one SUV is free the whole time. `FleetSchedule` sweeps the start and end times in order and takes the **highest number of cars in use at any one moment**. Periods are half-open, so a car returned at 10:00 can be picked up at 10:00.
+Two bookings overlap the request, but never each other, so one SUV is free the whole time. `FleetAvailabilityPolicy` sweeps the start and end times in order and takes the **highest number of cars in use at any one moment**. Periods are half-open, so a car returned at 10:00 can be picked up at 10:00.
 
 ### 2. Two people cannot get the last car
 
@@ -96,12 +96,23 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details.
 
 ## Design
 
+Packages are split by layer first, then by feature inside each layer:
+
 ```text
-web          HTTP, request validation, error mapping
-service      the reservation use case and its transaction
-domain       booking rules; plain Java
-persistence  JPA entities and repositories
+com.example.carrental
+  web              HTTP, request validation, error mapping
+    reservation
+  service          the reservation use case and its transaction
+    reservation
+  domain           booking rules; plain Java
+    cartype
+    reservation
+  persistence      JPA entities and repositories
+    cartype
+    reservation
 ```
+
+`reservation` builds on `cartype`, never the other way round. The error handler sits directly in `web` because it applies to every controller.
 
 Two tables, `car_type` and `reservation`. The [data model](docs/data-model.md) has the diagram, the invariants, and the alternatives that were rejected.
 
@@ -127,4 +138,4 @@ Known limitations:
 
 ## Beyond the brief
 
-The assessment asks for the system and its tests. The REST API, database, input rules, customer email and Dockerfile are additions to make it something you can run and poke at; the core of the exercise is [`domain/`](src/main/java/com/example/carrental/domain) and [`ReservationService`](src/main/java/com/example/carrental/service/ReservationService.java).
+The assessment asks for the system and its tests. The REST API, database, input rules, customer email and Dockerfile are additions to make it something you can run and poke at; the core of the exercise is [`domain/`](src/main/java/com/example/carrental/domain) and [`ReservationService`](src/main/java/com/example/carrental/service/reservation/ReservationService.java).
