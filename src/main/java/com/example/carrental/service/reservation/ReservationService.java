@@ -1,4 +1,4 @@
-package com.example.carrental.service;
+package com.example.carrental.service.reservation;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -6,15 +6,16 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.example.carrental.domain.BookingWindow;
-import com.example.carrental.domain.CarType;
-import com.example.carrental.domain.FleetSchedule;
-import com.example.carrental.domain.RentalPeriod;
-import com.example.carrental.domain.Reservation;
-import com.example.carrental.persistence.CarTypeEntity;
-import com.example.carrental.persistence.CarTypeRepository;
-import com.example.carrental.persistence.ReservationEntity;
-import com.example.carrental.persistence.ReservationRepository;
+import com.example.carrental.domain.cartype.CarTypeEnum;
+import com.example.carrental.domain.reservation.BookingWindowPolicy;
+import com.example.carrental.domain.reservation.FleetAvailabilityPolicy;
+import com.example.carrental.domain.reservation.NoCarAvailableException;
+import com.example.carrental.domain.reservation.RentalPeriodModel;
+import com.example.carrental.domain.reservation.ReservationModel;
+import com.example.carrental.persistence.cartype.CarTypeEntity;
+import com.example.carrental.persistence.cartype.CarTypeRepository;
+import com.example.carrental.persistence.reservation.ReservationEntity;
+import com.example.carrental.persistence.reservation.ReservationRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,18 +42,18 @@ public class ReservationService {
 	 * transaction which waited for the lock sees the booking committed while it waited.
 	 */
 	@Transactional(isolation = Isolation.READ_COMMITTED)
-	public Reservation reserve(CarType carType, String customerEmail, Instant startAt, int days) {
-		RentalPeriod period = RentalPeriod.ofDays(startAt, days);
-		BookingWindow.around(clock.instant()).requireAdmits(period.start());
+	public ReservationModel reserve(CarTypeEnum carType, String customerEmail, Instant startAt, int days) {
+		RentalPeriodModel period = RentalPeriodModel.ofDays(startAt, days);
+		BookingWindowPolicy.around(clock.instant()).requireAdmits(period.start());
 
-		CarTypeEntity lockedType = carTypes.findByCodeForUpdate(carType.name())
+		CarTypeEntity lockedType = carTypes.findByCodeWithLock(carType.name())
 				.orElseThrow(() -> new IllegalStateException("Car type is not seeded: " + carType));
 
-		List<RentalPeriod> booked = reservations.findOverlapping(carType, period.start(), period.end())
+		List<RentalPeriodModel> booked = reservations.findOverlapping(carType, period.start(), period.end())
 				.stream()
 				.map(reservation -> reservation.toDomain().period())
 				.toList();
-		if (!new FleetSchedule(lockedType.getFleetSize(), booked).hasFreeCarFor(period)) {
+		if (!new FleetAvailabilityPolicy(lockedType.getFleetSize(), booked).hasFreeCarFor(period)) {
 			throw new NoCarAvailableException(carType, period);
 		}
 
@@ -60,7 +61,7 @@ public class ReservationService {
 	}
 
 	@Transactional(readOnly = true)
-	public Optional<Reservation> find(UUID id) {
+	public Optional<ReservationModel> find(UUID id) {
 		return reservations.findById(id).map(ReservationEntity::toDomain);
 	}
 }

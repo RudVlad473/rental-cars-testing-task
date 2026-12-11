@@ -1,10 +1,10 @@
-package com.example.carrental.web;
+package com.example.carrental.web.reservation;
 
 import java.net.URI;
 import java.util.UUID;
 
-import com.example.carrental.domain.Reservation;
-import com.example.carrental.service.ReservationService;
+import com.example.carrental.domain.reservation.ReservationModel;
+import com.example.carrental.service.reservation.ReservationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,7 +29,7 @@ public class ReservationController {
 
 	@PostMapping
 	ResponseEntity<ReservationResponse> create(@Valid @RequestBody CreateReservationRequest request) {
-		Reservation reservation = reservationService.reserve(
+		ReservationModel reservation = reservationService.reserve(
 				request.carType(), request.customerEmail(), request.startAt(), request.days());
 		URI location = ServletUriComponentsBuilder.fromCurrentRequest()
 				.path("/{id}")

@@ -1,11 +1,11 @@
-package com.example.carrental.persistence;
+package com.example.carrental.persistence.reservation;
 
 import java.time.Instant;
 import java.util.UUID;
 
-import com.example.carrental.domain.CarType;
-import com.example.carrental.domain.RentalPeriod;
-import com.example.carrental.domain.Reservation;
+import com.example.carrental.domain.cartype.CarTypeEnum;
+import com.example.carrental.domain.reservation.RentalPeriodModel;
+import com.example.carrental.domain.reservation.ReservationModel;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -25,7 +25,7 @@ public class ReservationEntity {
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "car_type_code")
-	private CarType carType;
+	private CarTypeEnum carType;
 
 	private String customerEmail;
 
@@ -36,14 +36,14 @@ public class ReservationEntity {
 	protected ReservationEntity() {
 	}
 
-	public ReservationEntity(CarType carType, String customerEmail, RentalPeriod period) {
+	public ReservationEntity(CarTypeEnum carType, String customerEmail, RentalPeriodModel period) {
 		this.carType = carType;
 		this.customerEmail = customerEmail;
 		this.startAt = period.start();
 		this.endAt = period.end();
 	}
 
-	public Reservation toDomain() {
-		return new Reservation(id, carType, customerEmail, new RentalPeriod(startAt, endAt));
+	public ReservationModel toDomain() {
+		return new ReservationModel(id, carType, customerEmail, new RentalPeriodModel(startAt, endAt));
 	}
 }

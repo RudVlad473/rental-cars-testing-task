@@ -1,4 +1,4 @@
-package com.example.carrental.persistence;
+package com.example.carrental.persistence.cartype;
 
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;

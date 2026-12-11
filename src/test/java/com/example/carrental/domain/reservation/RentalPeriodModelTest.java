@@ -1,4 +1,4 @@
-package com.example.carrental.domain;
+package com.example.carrental.domain.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -13,7 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class RentalPeriodTest {
+class RentalPeriodModelTest {
 
 	private static final Instant START = Instant.parse("2030-01-10T10:00:00Z");
 
@@ -23,7 +23,7 @@ class RentalPeriodTest {
 		@Test
 		void acceptsAStartOnAWholeMinute() {
 			// Act
-			RentalPeriod period = RentalPeriod.ofDays(START, 1);
+			RentalPeriodModel period = RentalPeriodModel.ofDays(START, 1);
 
 			// Assert
 			assertThat(period.start()).isEqualTo(START);
@@ -34,7 +34,7 @@ class RentalPeriodTest {
 		void rejectsAStartWithSecondsOrFractions(Instant start) {
 			// Act & Assert
 			assertThatExceptionOfType(InvalidReservationException.class)
-					.isThrownBy(() -> RentalPeriod.ofDays(start, 1))
+					.isThrownBy(() -> RentalPeriodModel.ofDays(start, 1))
 					.withMessageContaining("whole minute");
 		}
 	}
@@ -54,7 +54,7 @@ class RentalPeriodTest {
 				"2030-03-30T10:00:00Z, 30"})
 		void lastsExactly24HoursPerDay(Instant start, int days) {
 			// Act
-			RentalPeriod period = RentalPeriod.ofDays(start, days);
+			RentalPeriodModel period = RentalPeriodModel.ofDays(start, days);
 
 			// Assert
 			assertThat(Duration.between(start, period.end())).isEqualTo(Duration.ofHours(24L * days));
@@ -65,7 +65,7 @@ class RentalPeriodTest {
 		void rejectsARentalOutside1To365Days(int days) {
 			// Act & Assert
 			assertThatExceptionOfType(InvalidReservationException.class)
-					.isThrownBy(() -> RentalPeriod.ofDays(START, days))
+					.isThrownBy(() -> RentalPeriodModel.ofDays(START, days))
 					.withMessageContaining("days");
 		}
 	}
@@ -76,8 +76,8 @@ class RentalPeriodTest {
 		@Test
 		void doesNotOverlapAPeriodItOnlyTouches() {
 			// Arrange
-			RentalPeriod first = RentalPeriod.ofDays(START, 1);
-			RentalPeriod next = RentalPeriod.ofDays(first.end(), 1);
+			RentalPeriodModel first = RentalPeriodModel.ofDays(START, 1);
+			RentalPeriodModel next = RentalPeriodModel.ofDays(first.end(), 1);
 
 			// Act
 			boolean firstOverlapsNext = first.overlaps(next);
@@ -91,8 +91,8 @@ class RentalPeriodTest {
 		@Test
 		void overlapsAPeriodSharingOneMinute() {
 			// Arrange
-			RentalPeriod first = RentalPeriod.ofDays(START, 1);
-			RentalPeriod next = RentalPeriod.ofDays(first.end().minus(Duration.ofMinutes(1)), 1);
+			RentalPeriodModel first = RentalPeriodModel.ofDays(START, 1);
+			RentalPeriodModel next = RentalPeriodModel.ofDays(first.end().minus(Duration.ofMinutes(1)), 1);
 
 			// Act
 			boolean firstOverlapsNext = first.overlaps(next);
@@ -110,7 +110,7 @@ class RentalPeriodTest {
 		@Test
 		void cannotEndAtTheInstantItStarts() {
 			// Act & Assert
-			assertThatIllegalArgumentException().isThrownBy(() -> new RentalPeriod(START, START));
+			assertThatIllegalArgumentException().isThrownBy(() -> new RentalPeriodModel(START, START));
 		}
 	}
 }

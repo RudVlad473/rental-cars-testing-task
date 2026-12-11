@@ -1,4 +1,4 @@
-package com.example.carrental.persistence;
+package com.example.carrental.persistence.cartype;
 
 import java.util.Optional;
 
@@ -10,8 +10,11 @@ import org.springframework.data.repository.query.Param;
 
 public interface CarTypeRepository extends JpaRepository<CarTypeEntity, String> {
 
-	/** SELECT ... FOR UPDATE: other reservations of this type wait until the transaction ends. */
+	/**
+	 * Takes a write lock on the car type's row (SELECT ... FOR UPDATE), which blocks other bookings of
+	 * that car type until the transaction ends.
+	 */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select c from CarTypeEntity c where c.code = :code")
-	Optional<CarTypeEntity> findByCodeForUpdate(@Param("code") String code);
+	Optional<CarTypeEntity> findByCodeWithLock(@Param("code") String code);
 }

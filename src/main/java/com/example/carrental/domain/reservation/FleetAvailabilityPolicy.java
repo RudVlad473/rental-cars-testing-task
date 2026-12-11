@@ -1,4 +1,4 @@
-package com.example.carrental.domain;
+package com.example.carrental.domain.reservation;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -7,17 +7,17 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * The bookings of one car type against the number of cars the fleet holds in it.
+ * Decides availability from the bookings of one car type and the number of cars the fleet holds in it.
  *
  * <p>Availability is the peak number of simultaneous bookings, not the number of bookings that
  * touch the requested period: two bookings that never overlap each other can share one car.
  */
-public final class FleetSchedule {
+public final class FleetAvailabilityPolicy {
 
 	private final int fleetSize;
-	private final List<RentalPeriod> booked;
+	private final List<RentalPeriodModel> booked;
 
-	public FleetSchedule(int fleetSize, Collection<RentalPeriod> booked) {
+	public FleetAvailabilityPolicy(int fleetSize, Collection<RentalPeriodModel> booked) {
 		if (fleetSize < 0) {
 			throw new IllegalArgumentException("Fleet size must not be negative: " + fleetSize);
 		}
@@ -25,9 +25,9 @@ public final class FleetSchedule {
 		this.booked = List.copyOf(booked);
 	}
 
-	public int peakOccupancy(RentalPeriod window) {
+	public int peakOccupancy(RentalPeriodModel window) {
 		List<Change> changes = new ArrayList<>();
-		for (RentalPeriod period : booked) {
+		for (RentalPeriodModel period : booked) {
 			if (period.overlaps(window)) {
 				changes.add(new Change(later(period.start(), window.start()), +1));
 				changes.add(new Change(earlier(period.end(), window.end()), -1));
@@ -45,7 +45,7 @@ public final class FleetSchedule {
 		return peak;
 	}
 
-	public boolean hasFreeCarFor(RentalPeriod requested) {
+	public boolean hasFreeCarFor(RentalPeriodModel requested) {
 		return peakOccupancy(requested) < fleetSize;
 	}
 

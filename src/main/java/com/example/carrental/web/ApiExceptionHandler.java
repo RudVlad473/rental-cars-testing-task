@@ -3,8 +3,8 @@ package com.example.carrental.web;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.carrental.domain.InvalidReservationException;
-import com.example.carrental.service.NoCarAvailableException;
+import com.example.carrental.domain.reservation.InvalidReservationException;
+import com.example.carrental.domain.reservation.NoCarAvailableException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;

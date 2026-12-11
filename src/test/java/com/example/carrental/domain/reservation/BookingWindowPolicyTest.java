@@ -1,4 +1,4 @@
-package com.example.carrental.domain;
+package com.example.carrental.domain.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -8,14 +8,14 @@ import java.time.Instant;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-class BookingWindowTest {
+class BookingWindowPolicyTest {
 
 	// Not a whole minute, to show the window follows the exact current instant.
 	private static final Instant NOW = Instant.parse("2030-01-01T12:00:30Z");
 	private static final Instant EARLIEST = Instant.parse("2030-01-01T11:55:30Z");
 	private static final Instant LATEST = Instant.parse("2031-01-01T12:00:30Z");
 
-	private final BookingWindow window = BookingWindow.around(NOW);
+	private final BookingWindowPolicy window = BookingWindowPolicy.around(NOW);
 
 	@Nested
 	class Bounds {

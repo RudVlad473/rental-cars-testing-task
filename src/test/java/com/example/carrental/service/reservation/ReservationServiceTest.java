@@ -1,4 +1,4 @@
-package com.example.carrental.service;
+package com.example.carrental.service.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -16,14 +16,15 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
-import com.example.carrental.domain.CarType;
-import com.example.carrental.domain.InvalidReservationException;
-import com.example.carrental.domain.RentalPeriod;
-import com.example.carrental.domain.Reservation;
-import com.example.carrental.persistence.CarTypeEntity;
-import com.example.carrental.persistence.CarTypeRepository;
-import com.example.carrental.persistence.ReservationEntity;
-import com.example.carrental.persistence.ReservationRepository;
+import com.example.carrental.domain.cartype.CarTypeEnum;
+import com.example.carrental.domain.reservation.InvalidReservationException;
+import com.example.carrental.domain.reservation.NoCarAvailableException;
+import com.example.carrental.domain.reservation.RentalPeriodModel;
+import com.example.carrental.domain.reservation.ReservationModel;
+import com.example.carrental.persistence.cartype.CarTypeEntity;
+import com.example.carrental.persistence.cartype.CarTypeRepository;
+import com.example.carrental.persistence.reservation.ReservationEntity;
+import com.example.carrental.persistence.reservation.ReservationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -67,15 +68,15 @@ class ReservationServiceTest {
 			when(reservations.save(any(ReservationEntity.class))).then(returnsFirstArg());
 
 			// Act
-			Reservation reservation = service.reserve(CarType.SEDAN, EMAIL, START, 3);
+			ReservationModel reservation = service.reserve(CarTypeEnum.SEDAN, EMAIL, START, 3);
 
 			// Assert
 			ArgumentCaptor<ReservationEntity> saved = ArgumentCaptor.forClass(ReservationEntity.class);
 			verify(reservations).save(saved.capture());
-			Reservation stored = saved.getValue().toDomain();
-			assertThat(stored.carType()).isEqualTo(CarType.SEDAN);
+			ReservationModel stored = saved.getValue().toDomain();
+			assertThat(stored.carType()).isEqualTo(CarTypeEnum.SEDAN);
 			assertThat(stored.customerEmail()).isEqualTo(EMAIL);
-			assertThat(stored.period()).isEqualTo(new RentalPeriod(START, THREE_DAYS_LATER));
+			assertThat(stored.period()).isEqualTo(new RentalPeriodModel(START, THREE_DAYS_LATER));
 			assertThat(reservation).isEqualTo(stored);
 		}
 
@@ -87,12 +88,12 @@ class ReservationServiceTest {
 			when(reservations.save(any(ReservationEntity.class))).then(returnsFirstArg());
 
 			// Act
-			service.reserve(CarType.SEDAN, EMAIL, START, 3);
+			service.reserve(CarTypeEnum.SEDAN, EMAIL, START, 3);
 
 			// Assert
 			InOrder order = inOrder(carTypes, reservations);
-			order.verify(carTypes).findByCodeForUpdate("SEDAN");
-			order.verify(reservations).findOverlapping(CarType.SEDAN, START, THREE_DAYS_LATER);
+			order.verify(carTypes).findByCodeWithLock("SEDAN");
+			order.verify(reservations).findOverlapping(CarTypeEnum.SEDAN, START, THREE_DAYS_LATER);
 		}
 	}
 
@@ -104,11 +105,11 @@ class ReservationServiceTest {
 			// Arrange
 			givenSedanFleetOf(1);
 			givenOverlappingReservations(List.of(
-					new ReservationEntity(CarType.SEDAN, "john@example.com", RentalPeriod.ofDays(START, 1))));
+					new ReservationEntity(CarTypeEnum.SEDAN, "john@example.com", RentalPeriodModel.ofDays(START, 1))));
 
 			// Act & Assert
 			assertThatExceptionOfType(NoCarAvailableException.class)
-					.isThrownBy(() -> service.reserve(CarType.SEDAN, EMAIL, START, 3));
+					.isThrownBy(() -> service.reserve(CarTypeEnum.SEDAN, EMAIL, START, 3));
 
 			// Assert
 			verify(reservations, never()).save(any());
@@ -128,7 +129,7 @@ class ReservationServiceTest {
 			when(reservations.save(any(ReservationEntity.class))).then(returnsFirstArg());
 
 			// Act
-			service.reserve(CarType.SEDAN, EMAIL, start, 1);
+			service.reserve(CarTypeEnum.SEDAN, EMAIL, start, 1);
 
 			// Assert
 			verify(reservations).save(any(ReservationEntity.class));
@@ -142,7 +143,7 @@ class ReservationServiceTest {
 		void rejectsABadStartBeforeTouchingTheDatabase(Instant start) {
 			// Act & Assert
 			assertThatExceptionOfType(InvalidReservationException.class)
-					.isThrownBy(() -> service.reserve(CarType.SEDAN, EMAIL, start, 1));
+					.isThrownBy(() -> service.reserve(CarTypeEnum.SEDAN, EMAIL, start, 1));
 
 			// Assert
 			verifyNoInteractions(carTypes, reservations);
@@ -150,10 +151,10 @@ class ReservationServiceTest {
 	}
 
 	private void givenSedanFleetOf(int fleetSize) {
-		when(carTypes.findByCodeForUpdate("SEDAN")).thenReturn(Optional.of(new CarTypeEntity("SEDAN", fleetSize)));
+		when(carTypes.findByCodeWithLock("SEDAN")).thenReturn(Optional.of(new CarTypeEntity("SEDAN", fleetSize)));
 	}
 
 	private void givenOverlappingReservations(List<ReservationEntity> overlapping) {
-		when(reservations.findOverlapping(CarType.SEDAN, START, THREE_DAYS_LATER)).thenReturn(overlapping);
+		when(reservations.findOverlapping(CarTypeEnum.SEDAN, START, THREE_DAYS_LATER)).thenReturn(overlapping);
 	}
 }

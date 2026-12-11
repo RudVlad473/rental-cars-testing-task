@@ -1,4 +1,4 @@
-package com.example.carrental.web;
+package com.example.carrental.web.reservation;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;

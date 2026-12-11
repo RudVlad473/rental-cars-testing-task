@@ -1,4 +1,4 @@
-package com.example.carrental.domain;
+package com.example.carrental.domain.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -12,11 +12,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-class FleetScheduleTest {
+class FleetAvailabilityPolicyTest {
 
 	private static final Instant DAY_ZERO = Instant.parse("2030-01-10T10:00:00Z");
 
-	private static final RentalPeriod REQUEST = days(10, 20);
+	private static final RentalPeriodModel REQUEST = days(10, 20);
 
 	@Nested
 	class Availability {
@@ -24,11 +24,11 @@ class FleetScheduleTest {
 		@Test
 		void hasAFreeCarWhenNothingIsBooked() {
 			// Arrange
-			FleetSchedule schedule = new FleetSchedule(1, List.of());
+			FleetAvailabilityPolicy policy = new FleetAvailabilityPolicy(1, List.of());
 
 			// Act
-			int peak = schedule.peakOccupancy(REQUEST);
-			boolean hasFreeCar = schedule.hasFreeCarFor(REQUEST);
+			int peak = policy.peakOccupancy(REQUEST);
+			boolean hasFreeCar = policy.hasFreeCarFor(REQUEST);
 
 			// Assert
 			assertThat(peak).isZero();
@@ -38,10 +38,10 @@ class FleetScheduleTest {
 		@Test
 		void hasNoFreeCarWhenTheFleetHoldsNone() {
 			// Arrange
-			FleetSchedule schedule = new FleetSchedule(0, List.of());
+			FleetAvailabilityPolicy policy = new FleetAvailabilityPolicy(0, List.of());
 
 			// Act
-			boolean hasFreeCar = schedule.hasFreeCarFor(REQUEST);
+			boolean hasFreeCar = policy.hasFreeCarFor(REQUEST);
 
 			// Assert
 			assertThat(hasFreeCar).isFalse();
@@ -50,10 +50,10 @@ class FleetScheduleTest {
 		@Test
 		void hasNoFreeCarWhenTheOnlyCarIsBookedForPartOfThePeriod() {
 			// Arrange
-			FleetSchedule schedule = new FleetSchedule(1, List.of(days(18, 25)));
+			FleetAvailabilityPolicy policy = new FleetAvailabilityPolicy(1, List.of(days(18, 25)));
 
 			// Act
-			boolean hasFreeCar = schedule.hasFreeCarFor(REQUEST);
+			boolean hasFreeCar = policy.hasFreeCarFor(REQUEST);
 
 			// Assert
 			assertThat(hasFreeCar).isFalse();
@@ -65,10 +65,10 @@ class FleetScheduleTest {
 				"20, 25"}) // starts as the request ends
 		void hasAFreeCarWhenABookingOnlyTouchesTheRequest(int from, int to) {
 			// Arrange
-			FleetSchedule schedule = new FleetSchedule(1, List.of(days(from, to)));
+			FleetAvailabilityPolicy policy = new FleetAvailabilityPolicy(1, List.of(days(from, to)));
 
 			// Act
-			boolean hasFreeCar = schedule.hasFreeCarFor(REQUEST);
+			boolean hasFreeCar = policy.hasFreeCarFor(REQUEST);
 
 			// Assert
 			assertThat(hasFreeCar).isTrue();
@@ -85,11 +85,11 @@ class FleetScheduleTest {
 		@Test
 		void countsBookingsThatNeverOverlapEachOtherAsOneCarInUse() {
 			// Arrange
-			FleetSchedule schedule = new FleetSchedule(2, List.of(days(10, 12), days(17, 19)));
+			FleetAvailabilityPolicy policy = new FleetAvailabilityPolicy(2, List.of(days(10, 12), days(17, 19)));
 
 			// Act
-			int peak = schedule.peakOccupancy(REQUEST);
-			boolean hasFreeCar = schedule.hasFreeCarFor(REQUEST);
+			int peak = policy.peakOccupancy(REQUEST);
+			boolean hasFreeCar = policy.hasFreeCarFor(REQUEST);
 
 			// Assert
 			assertThat(peak).isEqualTo(1);
@@ -99,11 +99,11 @@ class FleetScheduleTest {
 		@Test
 		void countsBookingsThatOverlapEachOtherAsTwoCarsInUse() {
 			// Arrange
-			FleetSchedule schedule = new FleetSchedule(2, List.of(days(11, 15), days(14, 18)));
+			FleetAvailabilityPolicy policy = new FleetAvailabilityPolicy(2, List.of(days(11, 15), days(14, 18)));
 
 			// Act
-			int peak = schedule.peakOccupancy(REQUEST);
-			boolean hasFreeCar = schedule.hasFreeCarFor(REQUEST);
+			int peak = policy.peakOccupancy(REQUEST);
+			boolean hasFreeCar = policy.hasFreeCarFor(REQUEST);
 
 			// Assert
 			assertThat(peak).isEqualTo(2);
@@ -113,10 +113,10 @@ class FleetScheduleTest {
 		@Test
 		void countsBackToBackBookingsAsOneCarInUse() {
 			// Arrange
-			FleetSchedule schedule = new FleetSchedule(2, List.of(days(11, 14), days(14, 17)));
+			FleetAvailabilityPolicy policy = new FleetAvailabilityPolicy(2, List.of(days(11, 14), days(14, 17)));
 
 			// Act
-			int peak = schedule.peakOccupancy(REQUEST);
+			int peak = policy.peakOccupancy(REQUEST);
 
 			// Assert
 			assertThat(peak).isEqualTo(1);
@@ -125,10 +125,10 @@ class FleetScheduleTest {
 		@Test
 		void ignoresBookingsOutsideTheRequestedPeriod() {
 			// Arrange
-			FleetSchedule schedule = new FleetSchedule(1, List.of(days(1, 3), days(30, 33)));
+			FleetAvailabilityPolicy policy = new FleetAvailabilityPolicy(1, List.of(days(1, 3), days(30, 33)));
 
 			// Act
-			int peak = schedule.peakOccupancy(REQUEST);
+			int peak = policy.peakOccupancy(REQUEST);
 
 			// Assert
 			assertThat(peak).isZero();
@@ -137,11 +137,12 @@ class FleetScheduleTest {
 		@Test
 		void countsEveryNestedBooking() {
 			// Arrange
-			FleetSchedule schedule = new FleetSchedule(3, List.of(days(11, 19), days(12, 18), days(13, 17)));
+			FleetAvailabilityPolicy policy =
+					new FleetAvailabilityPolicy(3, List.of(days(11, 19), days(12, 18), days(13, 17)));
 
 			// Act
-			int peak = schedule.peakOccupancy(REQUEST);
-			boolean hasFreeCar = schedule.hasFreeCarFor(REQUEST);
+			int peak = policy.peakOccupancy(REQUEST);
+			boolean hasFreeCar = policy.hasFreeCarFor(REQUEST);
 
 			// Assert
 			assertThat(peak).isEqualTo(3);
@@ -155,11 +156,11 @@ class FleetScheduleTest {
 		@Test
 		void rejectsANegativeFleetSize() {
 			// Act & Assert
-			assertThatIllegalArgumentException().isThrownBy(() -> new FleetSchedule(-1, List.of()));
+			assertThatIllegalArgumentException().isThrownBy(() -> new FleetAvailabilityPolicy(-1, List.of()));
 		}
 	}
 
-	private static RentalPeriod days(int from, int to) {
-		return new RentalPeriod(DAY_ZERO.plus(Duration.ofDays(from)), DAY_ZERO.plus(Duration.ofDays(to)));
+	private static RentalPeriodModel days(int from, int to) {
+		return new RentalPeriodModel(DAY_ZERO.plus(Duration.ofDays(from)), DAY_ZERO.plus(Duration.ofDays(to)));
 	}
 }

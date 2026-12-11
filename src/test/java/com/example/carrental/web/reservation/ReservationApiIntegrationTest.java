@@ -1,4 +1,4 @@
-package com.example.carrental.web;
+package com.example.carrental.web.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;

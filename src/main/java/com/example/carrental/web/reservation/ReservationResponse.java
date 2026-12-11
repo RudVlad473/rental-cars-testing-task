@@ -1,20 +1,20 @@
-package com.example.carrental.web;
+package com.example.carrental.web.reservation;
 
 import java.time.Instant;
 import java.util.UUID;
 
-import com.example.carrental.domain.CarType;
-import com.example.carrental.domain.Reservation;
+import com.example.carrental.domain.cartype.CarTypeEnum;
+import com.example.carrental.domain.reservation.ReservationModel;
 
 public record ReservationResponse(
 		UUID id,
-		CarType carType,
+		CarTypeEnum carType,
 		String customerEmail,
 		Instant startAt,
 		Instant endAt,
 		int days) {
 
-	static ReservationResponse from(Reservation reservation) {
+	static ReservationResponse from(ReservationModel reservation) {
 		return new ReservationResponse(
 				reservation.id(),
 				reservation.carType(),

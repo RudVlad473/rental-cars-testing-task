@@ -1,4 +1,4 @@
-package com.example.carrental.service;
+package com.example.carrental.service.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -14,8 +14,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import com.example.carrental.domain.CarType;
-import com.example.carrental.domain.Reservation;
+import com.example.carrental.domain.cartype.CarTypeEnum;
+import com.example.carrental.domain.reservation.NoCarAvailableException;
+import com.example.carrental.domain.reservation.ReservationModel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,20 +54,20 @@ class ReservationConcurrencyTest {
 		int booked = 0;
 		int refused = 0;
 		try {
-			List<Future<Reservation>> requests = new ArrayList<>();
+			List<Future<ReservationModel>> requests = new ArrayList<>();
 			for (int i = 0; i < REQUESTS; i++) {
 				String email = "racer" + i + "@example.com";
 				requests.add(pool.submit(() -> {
 					ready.countDown();
 					go.await();
-					return reservationService.reserve(CarType.VAN, email, start, 2);
+					return reservationService.reserve(CarTypeEnum.VAN, email, start, 2);
 				}));
 			}
 			assertThat(ready.await(30, TimeUnit.SECONDS)).isTrue();
 
 			// Act
 			go.countDown();
-			for (Future<Reservation> request : requests) {
+			for (Future<ReservationModel> request : requests) {
 				try {
 					request.get(30, TimeUnit.SECONDS);
 					booked++;
