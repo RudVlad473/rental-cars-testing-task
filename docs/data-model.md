@@ -60,7 +60,7 @@ Index: `reservation (car_type_code, start_at, end_at)`, for the overlap query.
 | I4 | `fleet_size >= 0` | `CHECK` |
 | I5 | `code` is one of the three types | `CHECK` in the database, enum in code |
 | I6 | A reservation starts no earlier than 5 minutes before, and no later than 365 days after, the time it is made. The 5 minutes let a "right now" request survive the trip to the server | Application, against an injected `java.time.Clock` |
-| I7 | A reservation has a well-formed customer email | `NOT NULL` in the database, format validated by the application |
+| I7 | A reservation has a well-formed customer email | `NOT NULL` in the database; format validated by the application, which also rejects control and invisible characters |
 | I8 | A start time has whole minutes (no seconds or fractions), so one rental's end can meet the next one's start exactly | Application |
 
 I1 spans several rows, so no plain column constraint can express it. The isolation level matters: under `SERIALIZABLE`, H2 lets a transaction that waited for the lock keep reading its old snapshot, miss the booking just committed, and overbook.

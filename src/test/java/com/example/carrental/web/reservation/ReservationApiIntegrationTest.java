@@ -17,6 +17,8 @@ import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -59,7 +61,7 @@ class ReservationApiIntegrationTest {
 			assertThat(created).hasStatus(HttpStatus.CREATED);
 			String id = read(created, "$.id");
 			String location = created.getResponse().getHeader(HttpHeaders.LOCATION);
-			assertThat(location).startsWith("http://").endsWith("/api/reservations/" + id);
+			assertThat(location).isEqualTo("/api/reservations/" + id);
 			assertThat(created).bodyJson().extractingPath("$.carType").isEqualTo("SEDAN");
 			assertThat(created).bodyJson().extractingPath("$.customerEmail").isEqualTo(EMAIL);
 			assertThat(Instant.parse(read(created, "$.startAt"))).isEqualTo(start);
@@ -311,6 +313,55 @@ class ReservationApiIntegrationTest {
 			// Assert
 			assertBadRequest(result);
 			assertThat(result).bodyJson().hasPath("$.errors.days");
+		}
+	}
+
+	@Nested
+	class HostileRequests {
+
+		@Test
+		void booksNothingForAClientThatDoesNotAcceptJson() {
+			// Act
+			MvcTestResult result = mvc.post().uri("/api/reservations")
+					.contentType(MediaType.APPLICATION_JSON)
+					.accept(MediaType.TEXT_HTML)
+					.content("""
+							{"carType": "VAN", "customerEmail": "%s", "startAt": "%s", "days": 1}
+							""".formatted(EMAIL, daysFromNow(10)))
+					.exchange();
+
+			// Assert
+			assertThat(result).hasStatus(HttpStatus.NOT_ACCEPTABLE);
+			assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class)).isZero();
+		}
+
+		@ParameterizedTest
+		@ValueSource(strings = {"", "evil.example:99999"})
+		void buildsTheLocationWithoutTrustingTheHostHeader(String host) throws Exception {
+			// Act
+			MvcTestResult result = mvc.post().uri("/api/reservations")
+					.contentType(MediaType.APPLICATION_JSON)
+					.header(HttpHeaders.HOST, host)
+					.content("""
+							{"carType": "VAN", "customerEmail": "%s", "startAt": "%s", "days": 1}
+							""".formatted(EMAIL, daysFromNow(10)))
+					.exchange();
+
+			// Assert
+			assertThat(result).hasStatus(HttpStatus.CREATED);
+			assertThat(result.getResponse().getHeader(HttpHeaders.LOCATION))
+					.isEqualTo("/api/reservations/" + read(result, "$.id"));
+		}
+
+		@Test
+		void refusesAnOversizedBody() {
+			// Act
+			MvcTestResult result = reserveWith("customerEmail", "\"" + "a".repeat(100_000) + "@example.com\"");
+
+			// Assert
+			assertThat(result)
+					.hasStatus(HttpStatus.CONTENT_TOO_LARGE)
+					.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
 		}
 	}
 

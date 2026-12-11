@@ -72,6 +72,9 @@ class CreateReservationRequestTest {
 					arguments("customerEmail", "blank", request(CarTypeEnum.SEDAN, "  ", 1)),
 					arguments("customerEmail", "missing", request(CarTypeEnum.SEDAN, null, 1)),
 					arguments("customerEmail", "255 characters", request(CarTypeEnum.SEDAN, longEmail, 1)),
+					arguments("customerEmail", "unpaired surrogate", request(CarTypeEnum.SEDAN, "a\ud800@b.com", 1)),
+					arguments("customerEmail", "right-to-left override", request(CarTypeEnum.SEDAN, "a‮@b.com", 1)),
+					arguments("customerEmail", "zero-width space", request(CarTypeEnum.SEDAN, "a​@b.com", 1)),
 					arguments("carType", "missing", request(null, EMAIL, 1)));
 		}
 	}

@@ -7,6 +7,7 @@ import com.example.carrental.domain.reservation.ReservationModel;
 import com.example.carrental.service.reservation.ReservationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,7 +16,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 @RestController
 @RequestMapping("/api/reservations")
@@ -27,14 +27,13 @@ public class ReservationController {
 		this.reservationService = reservationService;
 	}
 
-	@PostMapping
+	// produces: a client that cannot read the answer is refused before a car is booked, not after.
+	@PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
 	ResponseEntity<ReservationResponse> create(@Valid @RequestBody CreateReservationRequest request) {
 		ReservationModel reservation = reservationService.reserve(
 				request.carType(), request.customerEmail(), request.startAt(), request.days());
-		URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-				.path("/{id}")
-				.buildAndExpand(reservation.id())
-				.toUri();
+		// Relative, because the Host header is whatever the client chose to send.
+		URI location = URI.create("/api/reservations/" + reservation.id());
 		return ResponseEntity.created(location).body(ReservationResponse.from(reservation));
 	}
 

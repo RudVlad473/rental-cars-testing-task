@@ -32,7 +32,7 @@ curl -i http://localhost:8080/api/reservations \
 
 ```text
 HTTP/1.1 201
-Location: http://localhost:8080/api/reservations/28ecc3fc-e1bf-40d1-a726-efb2a54b9f87
+Location: /api/reservations/28ecc3fc-e1bf-40d1-a726-efb2a54b9f87
 
 {"id":"28ecc3fc-e1bf-40d1-a726-efb2a54b9f87","carType":"VAN","customerEmail":"jane@example.com",
  "startAt":"2026-12-18T10:00:00Z","endAt":"2026-12-21T10:00:00Z","days":3}
@@ -82,13 +82,13 @@ Checking and then saving is a race: two requests can both see the last van as fr
 
 | Request | Success | Errors |
 |---|---|---|
-| `POST /api/reservations` | `201` with a `Location` header | `400` invalid input, `409` no car available |
+| `POST /api/reservations` | `201` with a `Location` header | `400` invalid input, `406` client does not accept JSON, `409` no car available, `413` body too large |
 | `GET /api/reservations/{id}` | `200` | `404` unknown id |
 
 | Field | Rule |
 |---|---|
 | `carType` | `SEDAN`, `SUV` or `VAN` |
-| `customerEmail` | A valid email, up to 254 characters |
+| `customerEmail` | A valid email, up to 254 characters, no control or invisible characters |
 | `startAt` | ISO-8601 with `Z` or an offset, whole minutes, from 5 minutes ago to 365 days ahead |
 | `days` | Whole number from 1 to 365; a day is exactly 24 hours |
 
