@@ -6,6 +6,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
@@ -114,6 +115,62 @@ class ReservationApiIntegrationTest {
 				.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
 	}
 
+	@Test
+	void rejectsAStartTimeWithoutAnOffset() {
+		String withoutOffset = daysFromNow(10).toString().substring(0, 16);
+
+		assertBadRequest(reserveStartingAt("\"" + withoutOffset + "\""));
+	}
+
+	@Test
+	void rejectsAStartTimeGivenAsANumber() {
+		assertBadRequest(reserveStartingAt(Long.toString(daysFromNow(10).getEpochSecond())));
+	}
+
+	@Test
+	void rejectsAStartTimeGivenAsANumericString() {
+		assertBadRequest(reserveStartingAt("\"" + daysFromNow(10).getEpochSecond() + "\""));
+	}
+
+	@Test
+	void rejectsAStartTimeWithSeconds() {
+		MvcTestResult result = reserveStartingAt("\"" + daysFromNow(10).plusSeconds(30) + "\"");
+
+		assertBadRequest(result);
+		assertThat(result).bodyJson().extractingPath("$.detail").asString().contains("whole minute");
+	}
+
+	@Test
+	void rejectsAStartTimeWithAFractionOfASecond() {
+		assertBadRequest(reserveStartingAt("\"" + daysFromNow(10).plusMillis(500) + "\""));
+	}
+
+	@Test
+	void storesAStartTimeWithAnOffsetAsTheSameInstantInUtc() throws Exception {
+		Instant start = daysFromNow(10);
+
+		MvcTestResult created = reserveStartingAt("\"" + start.atOffset(ZoneOffset.ofHours(2)) + "\"");
+
+		assertThat(created).hasStatus(HttpStatus.CREATED);
+		assertThat(read(created, "$.startAt")).isEqualTo(start.toString());
+		String location = created.getResponse().getHeader(HttpHeaders.LOCATION);
+		MvcTestResult fetched = mvc.get().uri(URI.create(location)).exchange();
+		assertThat(read(fetched, "$.startAt")).isEqualTo(start.toString());
+	}
+
+	@Test
+	void acceptsAStartTimeWrittenWithoutSeconds() {
+		String toTheMinute = daysFromNow(10).toString().substring(0, 16) + "Z";
+
+		assertThat(reserveStartingAt("\"" + toTheMinute + "\"")).hasStatus(HttpStatus.CREATED);
+	}
+
+	private static void assertBadRequest(MvcTestResult result) {
+		assertThat(result)
+				.hasStatus(HttpStatus.BAD_REQUEST)
+				.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+	}
+
 	private static void assertNoCarAvailable(MvcTestResult result) {
 		assertThat(result)
 				.hasStatus(HttpStatus.CONFLICT)
@@ -123,11 +180,22 @@ class ReservationApiIntegrationTest {
 	}
 
 	private MvcTestResult reserve(String carType, Instant start, int days) {
+		return post("""
+				{"carType": "%s", "customerEmail": "%s", "startAt": "%s", "days": %d}
+				""".formatted(carType, EMAIL, start, days));
+	}
+
+	/** Takes {@code startAt} as raw JSON, so a test can send a number or a malformed string. */
+	private MvcTestResult reserveStartingAt(String startAtJson) {
+		return post("""
+				{"carType": "SEDAN", "customerEmail": "%s", "startAt": %s, "days": 1}
+				""".formatted(EMAIL, startAtJson));
+	}
+
+	private MvcTestResult post(String body) {
 		return mvc.post().uri("/api/reservations")
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("""
-						{"carType": "%s", "customerEmail": "%s", "startAt": "%s", "days": %d}
-						""".formatted(carType, EMAIL, start, days))
+				.content(body)
 				.exchange();
 	}
 

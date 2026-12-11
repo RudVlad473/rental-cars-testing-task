@@ -1,5 +1,6 @@
 package com.example.carrental.web;
 
+import com.example.carrental.domain.InvalidReservationException;
 import com.example.carrental.service.NoCarAvailableException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -18,6 +19,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 	ProblemDetail noCarAvailable(NoCarAvailableException exception) {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
 		problem.setTitle("No car available");
+		return problem;
+	}
+
+	@ExceptionHandler(InvalidReservationException.class)
+	ProblemDetail invalidReservation(InvalidReservationException exception) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+		problem.setTitle("Invalid reservation request");
 		return problem;
 	}
 }

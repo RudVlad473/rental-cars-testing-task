@@ -2,6 +2,7 @@ package com.example.carrental.domain;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 /**
  * The half-open interval {@code [start, end)}: a car returned at {@code end} can be picked up
@@ -18,8 +19,15 @@ public record RentalPeriod(Instant start, Instant end) {
 		}
 	}
 
-	/** A rental day is exactly 24 hours. */
+	/**
+	 * The period a client asks for. A rental day is exactly 24 hours.
+	 *
+	 * @throws InvalidReservationException if the start is not a whole minute
+	 */
 	public static RentalPeriod ofDays(Instant start, int days) {
+		if (!start.truncatedTo(ChronoUnit.MINUTES).equals(start)) {
+			throw new InvalidReservationException("startAt must be a whole minute (no seconds or fractions)");
+		}
 		return new RentalPeriod(start, start.plus(Duration.ofDays(days)));
 	}
 
