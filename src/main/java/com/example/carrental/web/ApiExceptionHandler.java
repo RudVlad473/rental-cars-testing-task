@@ -47,14 +47,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 	}
 
 	@ExceptionHandler(NoCarAvailableException.class)
-	ProblemDetail noCarAvailable(NoCarAvailableException exception) {
+	ProblemDetail handleNoCarAvailable(NoCarAvailableException exception) {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
 		problem.setTitle("No car available");
 		return problem;
 	}
 
 	@ExceptionHandler(InvalidReservationException.class)
-	ProblemDetail invalidReservation(InvalidReservationException exception) {
+	ProblemDetail handleInvalidReservation(InvalidReservationException exception) {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
 		problem.setTitle("Invalid reservation request");
 		return problem;
