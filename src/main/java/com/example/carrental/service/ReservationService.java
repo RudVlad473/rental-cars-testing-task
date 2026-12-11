@@ -1,5 +1,6 @@
 package com.example.carrental.service;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -23,9 +24,12 @@ public class ReservationService {
 	private final CarTypeRepository carTypes;
 	private final ReservationRepository reservations;
 
-	public ReservationService(CarTypeRepository carTypes, ReservationRepository reservations) {
+	private final Clock clock;
+
+	public ReservationService(CarTypeRepository carTypes, ReservationRepository reservations, Clock clock) {
 		this.carTypes = carTypes;
 		this.reservations = reservations;
+		this.clock = clock;
 	}
 
 	/**

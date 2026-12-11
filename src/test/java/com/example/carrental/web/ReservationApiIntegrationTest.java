@@ -165,6 +165,23 @@ class ReservationApiIntegrationTest {
 		assertThat(reserveStartingAt("\"" + toTheMinute + "\"")).hasStatus(HttpStatus.CREATED);
 	}
 
+	@Test
+	void rejectsAStartInThePast() {
+		assertBadRequest(reserve("SEDAN", daysFromNow(-1), 1));
+	}
+
+	@Test
+	void acceptsAStartAFewMinutesAgo() {
+		Instant twoMinutesAgo = daysFromNow(0).minus(Duration.ofMinutes(2));
+
+		assertThat(reserve("SEDAN", twoMinutesAgo, 1)).hasStatus(HttpStatus.CREATED);
+	}
+
+	@Test
+	void rejectsAStartMoreThanAYearAhead() {
+		assertBadRequest(reserve("SEDAN", daysFromNow(400), 1));
+	}
+
 	private static void assertBadRequest(MvcTestResult result) {
 		assertThat(result)
 				.hasStatus(HttpStatus.BAD_REQUEST)

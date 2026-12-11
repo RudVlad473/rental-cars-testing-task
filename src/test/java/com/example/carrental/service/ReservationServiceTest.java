@@ -7,13 +7,17 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
 import com.example.carrental.domain.CarType;
+import com.example.carrental.domain.InvalidReservationException;
 import com.example.carrental.domain.RentalPeriod;
 import com.example.carrental.domain.Reservation;
 import com.example.carrental.persistence.CarTypeEntity;
@@ -23,6 +27,8 @@ import com.example.carrental.persistence.ReservationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -45,7 +51,8 @@ class ReservationServiceTest {
 
 	@BeforeEach
 	void createService() {
-		service = new ReservationService(carTypes, reservations);
+		Clock clock = Clock.fixed(Instant.parse("2030-01-01T12:00:00Z"), ZoneOffset.UTC);
+		service = new ReservationService(carTypes, reservations, clock);
 	}
 
 	@Test
@@ -88,6 +95,31 @@ class ReservationServiceTest {
 				.isThrownBy(() -> service.reserve(CarType.SEDAN, EMAIL, START, 3));
 
 		verify(reservations, never()).save(any());
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+			"2030-01-01T11:55:00Z", // exactly 5 minutes ago
+			"2031-01-01T12:00:00Z"}) // exactly 365 days ahead
+	void acceptsAStartOnEitherEdgeOfTheBookingWindow(Instant start) {
+		givenSedanFleetOf(1);
+		when(reservations.save(any(ReservationEntity.class))).then(returnsFirstArg());
+
+		service.reserve(CarType.SEDAN, EMAIL, start, 1);
+
+		verify(reservations).save(any(ReservationEntity.class));
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+			"2030-01-01T11:54:00Z", // 6 minutes ago
+			"2031-01-01T12:01:00Z", // 365 days and a minute ahead
+			"2030-01-10T10:00:30Z"}) // not a whole minute
+	void rejectsABadStartBeforeTouchingTheDatabase(Instant start) {
+		assertThatExceptionOfType(InvalidReservationException.class)
+				.isThrownBy(() -> service.reserve(CarType.SEDAN, EMAIL, start, 1));
+
+		verifyNoInteractions(carTypes, reservations);
 	}
 
 	private void givenSedanFleetOf(int fleetSize) {
