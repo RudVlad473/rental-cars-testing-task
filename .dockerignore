@@ -1,0 +1,12 @@
+target/
+.git/
+.planning/
+.scratch/
+.claude/
+.serena/
+.idea/
+.vscode/
+*.iml
+docs/
+.env
+.env.*
