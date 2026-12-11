@@ -1,0 +1,130 @@
+# Car Rental
+
+A simulated car rental system: reserve a sedan, SUV or van from a chosen date and time for a number of days, from a limited fleet that is never overbooked.
+
+Built for [this technical assessment](docs/requirements/Technical_Assessment.pdf) with Java 21, Spring Boot 4.2 and an in-memory H2 database.
+
+## Quick start
+
+With Docker:
+
+```bash
+docker build -t car-rental .
+docker run --rm -p 8080:8080 car-rental
+```
+
+Or with a local JDK 21:
+
+```bash
+./mvnw spring-boot:run     # start on port 8080
+./mvnw verify              # run the tests
+```
+
+Reserve a van (`startAt` must be in the future, at most a year ahead):
+
+```bash
+curl -i http://localhost:8080/api/reservations \
+  -H 'Content-Type: application/json' \
+  -d '{"carType":"VAN","customerEmail":"jane@example.com","startAt":"'"$(date -u -d '+7 days' +%Y-%m-%dT10:00:00Z)"'","days":3}'
+```
+
+(`date -d` is GNU; on macOS use `date -u -v+7d +%Y-%m-%dT10:00:00Z`.)
+
+```text
+HTTP/1.1 201
+Location: http://localhost:8080/api/reservations/28ecc3fc-e1bf-40d1-a726-efb2a54b9f87
+
+{"id":"28ecc3fc-e1bf-40d1-a726-efb2a54b9f87","carType":"VAN","customerEmail":"jane@example.com",
+ "startAt":"2026-12-18T10:00:00Z","endAt":"2026-12-21T10:00:00Z","days":3}
+```
+
+The fleet has one van, so running the same command again answers:
+
+```text
+HTTP/1.1 409
+
+{"title":"No car available","status":409,
+ "detail":"No VAN is available from 2026-12-18T10:00:00Z to 2026-12-21T10:00:00Z"}
+```
+
+## The assessment, requirement by requirement
+
+| Requirement | How it is met | Proven by |
+|---|---|---|
+| Reserve a car of a given type at a desired date and time for a given number of days | `POST /api/reservations` → [`ReservationService`](src/main/java/com/example/carrental/service/ReservationService.java), with the period modelled as [`RentalPeriod`](src/main/java/com/example/carrental/domain/RentalPeriod.java) | [`ReservationServiceTest`](src/test/java/com/example/carrental/service/ReservationServiceTest.java), [`RentalPeriodTest`](src/test/java/com/example/carrental/domain/RentalPeriodTest.java) |
+| Three types of cars: Sedan, SUV, van | [`CarType`](src/main/java/com/example/carrental/domain/CarType.java), enforced again by a database constraint | [`ReservationApiIntegrationTest`](src/test/java/com/example/carrental/web/ReservationApiIntegrationTest.java) |
+| The number of cars of each type is limited | Fleet of 3 sedans, 2 SUVs, 1 van ([`data.sql`](src/main/resources/data.sql)); [`FleetSchedule`](src/main/java/com/example/carrental/domain/FleetSchedule.java) decides availability | [`FleetScheduleTest`](src/test/java/com/example/carrental/domain/FleetScheduleTest.java), [`ReservationConcurrencyTest`](src/test/java/com/example/carrental/service/ReservationConcurrencyTest.java) |
+| Unit tests prove the system satisfies the requirements | Plain unit tests for the domain and the service, plus API and concurrency tests against the real database | `./mvnw verify` |
+| Object-oriented principles | Booking rules live in small domain objects with no framework dependency; web, service and persistence layers sit around them | [`domain/`](src/main/java/com/example/carrental/domain) |
+| Note known limitations and tradeoffs | [Below](#tradeoffs) | |
+
+## Where the effort went
+
+### 1. Availability is a peak, not a count
+
+The obvious check, "count the reservations that overlap the request and compare with the fleet size", rejects bookings it should accept. With 2 SUVs:
+
+```text
+booking A    |==|
+booking B              |==|
+request      |=============|
+```
+
+Two bookings overlap the request, but never each other, so one SUV is free the whole time. `FleetSchedule` sweeps the start and end times in order and takes the **highest number of cars in use at any one moment**. Periods are half-open, so a car returned at 10:00 can be picked up at 10:00.
+
+### 2. Two people cannot get the last car
+
+Checking and then saving is a race: two requests can both see the last van as free. The service locks the car type's row (`SELECT ... FOR UPDATE`) **before** reading any reservation, in a `READ_COMMITTED` transaction, so requests for the same type queue up while other types proceed.
+
+`ReservationConcurrencyTest` fires 8 simultaneous requests at the one van and requires exactly one success. With the lock removed, the test fails with several customers holding the same van.
+
+## API
+
+| Request | Success | Errors |
+|---|---|---|
+| `POST /api/reservations` | `201` with a `Location` header | `400` invalid input, `409` no car available |
+| `GET /api/reservations/{id}` | `200` | `404` unknown id |
+
+| Field | Rule |
+|---|---|
+| `carType` | `SEDAN`, `SUV` or `VAN` |
+| `customerEmail` | A valid email, up to 254 characters |
+| `startAt` | ISO-8601 with `Z` or an offset, whole minutes, from 5 minutes ago to 365 days ahead |
+| `days` | Whole number from 1 to 365; a day is exactly 24 hours |
+
+Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details.
+
+## Design
+
+```text
+web          HTTP, request validation, error mapping
+service      the reservation use case and its transaction
+domain       booking rules; plain Java
+persistence  JPA entities and repositories
+```
+
+Two tables, `car_type` and `reservation`. The [data model](docs/data-model.md) has the diagram, the invariants, and the alternatives that were rejected.
+
+## Tradeoffs
+
+Deliberate choices:
+
+| Choice | Gain | Cost |
+|---|---|---|
+| A reservation holds a car *type*, not a specific vehicle | Never rejects a request just because of how earlier bookings were assigned to cars | Vehicles have to be assigned at pickup, which is not implemented |
+| Pessimistic lock per car type | Simple and clearly correct | Reservations of one type are processed one at a time; a request waiting over 10 seconds fails with a 500 |
+| All times in UTC, a day is 24 hours | No time zone or daylight-saving ambiguity | Across a clock change, the local return time shifts by an hour |
+| H2 in memory | Runs with no setup | Data is lost on restart; single instance only |
+
+Known limitations:
+
+- A retried request creates a second reservation; there is no idempotency key.
+- Late returns are not modelled.
+- A car cannot be taken out of service for a period.
+- No authentication or per-customer limit: anyone can reserve the whole fleet, and anyone with a reservation id can read it.
+- No cancellation.
+- When the request body cannot be parsed (an unknown car type, a time without an offset), the `400` does not say which field was wrong.
+
+## Beyond the brief
+
+The assessment asks for the system and its tests. The REST API, database, input rules, customer email and Dockerfile are additions to make it something you can run and poke at; the core of the exercise is [`domain/`](src/main/java/com/example/carrental/domain) and [`ReservationService`](src/main/java/com/example/carrental/service/ReservationService.java).
