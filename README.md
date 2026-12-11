@@ -116,6 +116,25 @@ com.example.carrental
 
 Two tables, `car_type` and `reservation`. The [data model](docs/data-model.md) has the diagram, the invariants, and the alternatives that were rejected.
 
+## Red-team testing
+
+After the app was finished and its tests passed, an AI agent was given one job: break it. It attacked a running container with malformed and hostile requests, thousands of bookings and bursts of concurrent ones.
+
+**It could not overbook.** 1,500 bookings built around interval edge cases matched its own independent availability calculation, and rounds of 300 simultaneous requests never exceeded the fleet.
+
+**It did find six holes**, all fixed. Each fix has a test that failed before it:
+
+| Attack | What happened | Fix | Test |
+|---|---|---|---|
+| Ask for the answer as HTML (`Accept: text/html`) | The car was booked, then the client got a `406` | The endpoint declares it returns JSON, so the request is refused before booking | [`ReservationApiIntegrationTest`](src/test/java/com/example/carrental/web/reservation/ReservationApiIntegrationTest.java) |
+| Send an empty `Host` header | The car was booked, then the client got a `500` and never learned the id | `Location` is a relative path and no longer built from the header | same |
+| Send a made-up `Host` header | It was echoed back in `Location`, pointing the client anywhere | same fix | same |
+| Send a 50 MB body | `OutOfMemoryError` | Limits on body and string size; the answer is `413` | same |
+| Put invisible or text-reversing Unicode in the email | Accepted and stored | Those characters are rejected | [`CreateReservationRequestTest`](src/test/java/com/example/carrental/web/reservation/CreateReservationRequestTest.java) |
+| Open `/error` directly | A `500` reporting status `999` | Replaced the default error page; it answers `404` | [`FallbackErrorControllerTest`](src/test/java/com/example/carrental/web/FallbackErrorControllerTest.java) |
+
+Left as they are, being harmless: `"days": "3"` is accepted as a number, `" VAN "` is accepted with its spaces, and a `TRACE` request is answered with an ordinary `405`.
+
 ## Tradeoffs
 
 Deliberate choices:
