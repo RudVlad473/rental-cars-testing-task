@@ -2,8 +2,10 @@ package com.example.carrental.web.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.UnsupportedEncodingException;
-import java.net.URI;
+import java.io.IOException;
+import java.net.Socket;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -13,33 +15,37 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import com.example.carrental.web.ApiClient;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.web.servlet.assertj.MockMvcTester;
-import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-@SpringBootTest
-@AutoConfigureMockMvc
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ReservationApiIntegrationTest {
 
 	private static final String EMAIL = "jane@example.com";
+	private static final String RESERVATIONS = "/api/reservations";
 
-	@Autowired
-	private MockMvcTester mvc;
+	@Value("${local.server.port}")
+	private int port;
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	private ApiClient api;
+
+	@BeforeEach
+	void connect() {
+		api = new ApiClient(port);
+	}
 
 	@AfterEach
 	void deleteReservations() {
@@ -50,31 +56,32 @@ class ReservationApiIntegrationTest {
 	class CreatingAndReadingBack {
 
 		@Test
-		void reservesACarAndReadsItBack() throws Exception {
+		void reservesACarAndReadsItBack() {
 			// Arrange
 			Instant start = daysFromNow(10);
 
 			// Act
-			MvcTestResult created = reserve("SEDAN", start, 3);
+			HttpResponse<String> created = reserve("SEDAN", start, 3);
 
 			// Assert
-			assertThat(created).hasStatus(HttpStatus.CREATED);
+			assertThat(created.statusCode()).isEqualTo(201);
 			String id = read(created, "$.id");
-			String location = created.getResponse().getHeader(HttpHeaders.LOCATION);
-			assertThat(location).isEqualTo("/api/reservations/" + id);
-			assertThat(created).bodyJson().extractingPath("$.carType").isEqualTo("SEDAN");
-			assertThat(created).bodyJson().extractingPath("$.customerEmail").isEqualTo(EMAIL);
+			String location = location(created);
+			assertThat(location).isEqualTo(RESERVATIONS + "/" + id);
+			assertThat(read(created, "$.carType")).isEqualTo("SEDAN");
+			assertThat(read(created, "$.customerEmail")).isEqualTo(EMAIL);
 			assertThat(Instant.parse(read(created, "$.startAt"))).isEqualTo(start);
 			assertThat(Instant.parse(read(created, "$.endAt"))).isEqualTo(start.plus(Duration.ofHours(72)));
-			assertThat(created).bodyJson().extractingPath("$.days").isEqualTo(3);
+			assertThat(JsonPath.<Integer>read(created.body(), "$.days")).isEqualTo(3);
 
 			// Act: read it back
-			MvcTestResult fetched = mvc.get().uri(URI.create(location)).exchange();
+			HttpResponse<String> fetched = api.get(location);
 
 			// Assert: read it back
-			assertThat(fetched).hasStatusOk().bodyJson().extractingPath("$.id").isEqualTo(id);
+			assertThat(fetched.statusCode()).isEqualTo(200);
+			assertThat(read(fetched, "$.id")).isEqualTo(id);
 			assertThat(Instant.parse(read(fetched, "$.startAt"))).isEqualTo(start);
-			assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class)).isEqualTo(1);
+			assertThat(storedReservations()).isEqualTo(1);
 		}
 	}
 
@@ -86,26 +93,26 @@ class ReservationApiIntegrationTest {
 			// Arrange
 			Instant start = daysFromNow(20);
 			for (int sedan = 1; sedan <= 3; sedan++) {
-				assertThat(reserve("SEDAN", start, 2)).hasStatus(HttpStatus.CREATED);
+				assertThat(reserve("SEDAN", start, 2).statusCode()).isEqualTo(201);
 			}
 
 			// Act
-			MvcTestResult rejected = reserve("SEDAN", start, 2);
+			HttpResponse<String> rejected = reserve("SEDAN", start, 2);
 
 			// Assert
 			assertNoCarAvailable(rejected);
-			assertThat(rejected).bodyText().doesNotContain(EMAIL);
-			assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class)).isEqualTo(3);
+			assertThat(rejected.body()).doesNotContain(EMAIL);
+			assertThat(storedReservations()).isEqualTo(3);
 		}
 
 		@Test
 		void rejectsASecondVanForTheSamePeriod() {
 			// Arrange
 			Instant start = daysFromNow(30);
-			assertThat(reserve("VAN", start, 2)).hasStatus(HttpStatus.CREATED);
+			assertThat(reserve("VAN", start, 2).statusCode()).isEqualTo(201);
 
 			// Act
-			MvcTestResult rejected = reserve("VAN", start, 2);
+			HttpResponse<String> rejected = reserve("VAN", start, 2);
 
 			// Assert
 			assertNoCarAvailable(rejected);
@@ -115,32 +122,32 @@ class ReservationApiIntegrationTest {
 		void acceptsAPickupAtTheInstantTheCarIsReturned() {
 			// Arrange
 			Instant start = daysFromNow(40);
-			assertThat(reserve("VAN", start, 1)).hasStatus(HttpStatus.CREATED);
+			assertThat(reserve("VAN", start, 1).statusCode()).isEqualTo(201);
 
 			// Act
-			MvcTestResult next = reserve("VAN", start.plus(Duration.ofDays(1)), 1);
+			HttpResponse<String> next = reserve("VAN", start.plus(Duration.ofDays(1)), 1);
 
 			// Assert
-			assertThat(next).hasStatus(HttpStatus.CREATED);
+			assertThat(next.statusCode()).isEqualTo(201);
 		}
 
 		@Test
 		void judgesAvailabilityByPeakUseNotByTheNumberOfOverlappingReservations() {
 			// Arrange
 			Instant start = daysFromNow(50);
-			assertThat(reserve("SUV", start, 1)).hasStatus(HttpStatus.CREATED);
-			assertThat(reserve("SUV", start.plus(Duration.ofDays(2)), 1)).hasStatus(HttpStatus.CREATED);
+			assertThat(reserve("SUV", start, 1).statusCode()).isEqualTo(201);
+			assertThat(reserve("SUV", start.plus(Duration.ofDays(2)), 1).statusCode()).isEqualTo(201);
 
 			// Act
 			// Overlaps both bookings above, but they never overlap each other: one of the two SUVs is free.
-			MvcTestResult spanningBoth = reserve("SUV", start, 3);
+			HttpResponse<String> spanningBoth = reserve("SUV", start, 3);
 
 			// Assert
-			assertThat(spanningBoth).hasStatus(HttpStatus.CREATED);
+			assertThat(spanningBoth.statusCode()).isEqualTo(201);
 
 			// Act: once the fleet is full
 			// Now both SUVs are taken on the first day.
-			MvcTestResult onTheFirstDay = reserve("SUV", start, 1);
+			HttpResponse<String> onTheFirstDay = reserve("SUV", start, 1);
 
 			// Assert: once the fleet is full
 			assertNoCarAvailable(onTheFirstDay);
@@ -156,65 +163,64 @@ class ReservationApiIntegrationTest {
 			String withoutOffset = daysFromNow(10).toString().substring(0, 16);
 
 			// Act
-			MvcTestResult result = reserveStartingAt("\"" + withoutOffset + "\"");
+			HttpResponse<String> response = reserveStartingAt("\"" + withoutOffset + "\"");
 
 			// Assert
-			assertBadRequest(result);
+			assertBadRequest(response);
 		}
 
 		@Test
 		void rejectsAStartTimeGivenAsANumber() {
 			// Act
-			MvcTestResult result = reserveStartingAt(Long.toString(daysFromNow(10).getEpochSecond()));
+			HttpResponse<String> response = reserveStartingAt(Long.toString(daysFromNow(10).getEpochSecond()));
 
 			// Assert
-			assertBadRequest(result);
+			assertBadRequest(response);
 		}
 
 		@Test
 		void rejectsAStartTimeGivenAsANumericString() {
 			// Act
-			MvcTestResult result = reserveStartingAt("\"" + daysFromNow(10).getEpochSecond() + "\"");
+			HttpResponse<String> response = reserveStartingAt("\"" + daysFromNow(10).getEpochSecond() + "\"");
 
 			// Assert
-			assertBadRequest(result);
+			assertBadRequest(response);
 		}
 
 		@Test
 		void rejectsAStartTimeWithSeconds() {
 			// Act
-			MvcTestResult result = reserveStartingAt("\"" + daysFromNow(10).plusSeconds(30) + "\"");
+			HttpResponse<String> response = reserveStartingAt("\"" + daysFromNow(10).plusSeconds(30) + "\"");
 
 			// Assert
-			assertBadRequest(result);
-			assertThat(result).bodyJson().extractingPath("$.title").isEqualTo("Invalid reservation request");
-			assertThat(result).bodyJson().extractingPath("$.detail").asString().contains("whole minute");
+			assertBadRequest(response);
+			assertThat(read(response, "$.title")).isEqualTo("Invalid reservation request");
+			assertThat(read(response, "$.detail")).contains("whole minute");
 		}
 
 		@Test
 		void rejectsAStartTimeWithAFractionOfASecond() {
 			// Act
-			MvcTestResult result = reserveStartingAt("\"" + daysFromNow(10).plusMillis(500) + "\"");
+			HttpResponse<String> response = reserveStartingAt("\"" + daysFromNow(10).plusMillis(500) + "\"");
 
 			// Assert
-			assertBadRequest(result);
+			assertBadRequest(response);
 		}
 
 		@Test
-		void storesAStartTimeWithAnOffsetAsTheSameInstantInUtc() throws Exception {
+		void storesAStartTimeWithAnOffsetAsTheSameInstantInUtc() {
 			// Arrange
 			Instant start = daysFromNow(10);
 
 			// Act
-			MvcTestResult created = reserveStartingAt("\"" + start.atOffset(ZoneOffset.ofHours(2)) + "\"");
+			HttpResponse<String> created = reserveStartingAt("\"" + start.atOffset(ZoneOffset.ofHours(2)) + "\"");
 
 			// Assert
-			assertThat(created).hasStatus(HttpStatus.CREATED);
+			assertThat(created.statusCode()).isEqualTo(201);
 			assertThat(read(created, "$.startAt")).isEqualTo(start.toString());
 
 			// Act: read it back
-			String location = created.getResponse().getHeader(HttpHeaders.LOCATION);
-			MvcTestResult fetched = mvc.get().uri(URI.create(location)).exchange();
+			HttpResponse<String> fetched = api.get(location(created));
 
 			// Assert: read it back
 			assertThat(read(fetched, "$.startAt")).isEqualTo(start.toString());
@@ -226,10 +232,10 @@ class ReservationApiIntegrationTest {
 			String toTheMinute = daysFromNow(10).toString().substring(0, 16) + "Z";
 
 			// Act
-			MvcTestResult result = reserveStartingAt("\"" + toTheMinute + "\"");
+			HttpResponse<String> response = reserveStartingAt("\"" + toTheMinute + "\"");
 
 			// Assert
-			assertThat(result).hasStatus(HttpStatus.CREATED);
+			assertThat(response.statusCode()).isEqualTo(201);
 		}
 	}
 
@@ -239,10 +245,10 @@ class ReservationApiIntegrationTest {
 		@Test
 		void rejectsAStartInThePast() {
 			// Act
-			MvcTestResult result = reserve("SEDAN", daysFromNow(-1), 1);
+			HttpResponse<String> response = reserve("SEDAN", daysFromNow(-1), 1);
 
 			// Assert
-			assertBadRequest(result);
+			assertBadRequest(response);
 		}
 
 		@Test
@@ -251,19 +257,19 @@ class ReservationApiIntegrationTest {
 			Instant twoMinutesAgo = daysFromNow(0).minus(Duration.ofMinutes(2));
 
 			// Act
-			MvcTestResult result = reserve("SEDAN", twoMinutesAgo, 1);
+			HttpResponse<String> response = reserve("SEDAN", twoMinutesAgo, 1);
 
 			// Assert
-			assertThat(result).hasStatus(HttpStatus.CREATED);
+			assertThat(response.statusCode()).isEqualTo(201);
 		}
 
 		@Test
 		void rejectsAStartMoreThanAYearAhead() {
 			// Act
-			MvcTestResult result = reserve("SEDAN", daysFromNow(400), 1);
+			HttpResponse<String> response = reserve("SEDAN", daysFromNow(400), 1);
 
 			// Assert
-			assertBadRequest(result);
+			assertBadRequest(response);
 		}
 	}
 
@@ -273,32 +279,32 @@ class ReservationApiIntegrationTest {
 		@Test
 		void acceptsARentalOfOneDay() {
 			// Act
-			MvcTestResult result = reserve("SEDAN", daysFromNow(10), 1);
+			HttpResponse<String> response = reserve("SEDAN", daysFromNow(10), 1);
 
 			// Assert
-			assertThat(result).hasStatus(HttpStatus.CREATED);
+			assertThat(response.statusCode()).isEqualTo(201);
 		}
 
 		@Test
-		void acceptsARentalOf365Days() throws Exception {
+		void acceptsARentalOf365Days() {
 			// Arrange
 			Instant start = daysFromNow(10);
 
 			// Act
-			MvcTestResult created = reserve("SEDAN", start, 365);
+			HttpResponse<String> created = reserve("SEDAN", start, 365);
 
 			// Assert
-			assertThat(created).hasStatus(HttpStatus.CREATED);
+			assertThat(created.statusCode()).isEqualTo(201);
 			assertThat(Instant.parse(read(created, "$.endAt"))).isEqualTo(start.plus(Duration.ofHours(8760)));
 		}
 
 		@Test
 		void rejectsAFractionalNumberOfDays() {
 			// Act
-			MvcTestResult result = reserveWith("days", "1.5");
+			HttpResponse<String> response = reserveWith("days", "1.5");
 
 			// Assert
-			assertBadRequest(result);
+			assertBadRequest(response);
 		}
 	}
 
@@ -308,11 +314,11 @@ class ReservationApiIntegrationTest {
 		@Test
 		void namesTheRejectedFieldUnderErrors() {
 			// Act
-			MvcTestResult result = reserveWith("days", "0");
+			HttpResponse<String> response = reserveWith("days", "0");
 
 			// Assert
-			assertBadRequest(result);
-			assertThat(result).bodyJson().hasPath("$.errors.days");
+			assertBadRequest(response);
+			assertThat(read(response, "$.errors.days")).isNotBlank();
 		}
 	}
 
@@ -321,47 +327,55 @@ class ReservationApiIntegrationTest {
 
 		@Test
 		void booksNothingForAClientThatDoesNotAcceptJson() {
+			// Arrange
+			String van = """
+					{"carType": "VAN", "customerEmail": "%s", "startAt": "%s", "days": 1}
+					""".formatted(EMAIL, daysFromNow(10));
+
 			// Act
-			MvcTestResult result = mvc.post().uri("/api/reservations")
-					.contentType(MediaType.APPLICATION_JSON)
-					.accept(MediaType.TEXT_HTML)
-					.content("""
-							{"carType": "VAN", "customerEmail": "%s", "startAt": "%s", "days": 1}
-							""".formatted(EMAIL, daysFromNow(10)))
-					.exchange();
+			HttpResponse<String> response = api.post(RESERVATIONS, van, "text/html");
 
 			// Assert
-			assertThat(result).hasStatus(HttpStatus.NOT_ACCEPTABLE);
-			assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class)).isZero();
+			assertThat(response.statusCode()).isEqualTo(406);
+			assertThat(storedReservations()).isZero();
 		}
 
 		@ParameterizedTest
 		@ValueSource(strings = {"", "evil.example:99999"})
-		void buildsTheLocationWithoutTrustingTheHostHeader(String host) throws Exception {
+		void buildsTheLocationWithoutTrustingTheHostHeader(String host) throws IOException {
+			// Arrange
+			String van = """
+					{"carType": "VAN", "customerEmail": "%s", "startAt": "%s", "days": 1}
+					""".formatted(EMAIL, daysFromNow(10));
+
 			// Act
-			MvcTestResult result = mvc.post().uri("/api/reservations")
-					.contentType(MediaType.APPLICATION_JSON)
-					.header(HttpHeaders.HOST, host)
-					.content("""
-							{"carType": "VAN", "customerEmail": "%s", "startAt": "%s", "days": 1}
-							""".formatted(EMAIL, daysFromNow(10)))
-					.exchange();
+			String response = postWithHostHeader(host, van);
 
 			// Assert
-			assertThat(result).hasStatus(HttpStatus.CREATED);
-			assertThat(result.getResponse().getHeader(HttpHeaders.LOCATION))
-					.isEqualTo("/api/reservations/" + read(result, "$.id"));
+			assertThat(response).startsWith("HTTP/1.1 201");
+			assertThat(response).contains("\r\nLocation: " + RESERVATIONS + "/");
 		}
 
 		@Test
 		void refusesAnOversizedBody() {
 			// Act
-			MvcTestResult result = reserveWith("customerEmail", "\"" + "a".repeat(100_000) + "@example.com\"");
+			HttpResponse<String> response = reserveWith("customerEmail", "\"" + "a".repeat(100_000) + "@example.com\"");
 
 			// Assert
-			assertThat(result)
-					.hasStatus(HttpStatus.CONTENT_TOO_LARGE)
-					.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+			assertThat(response.statusCode()).isEqualTo(413);
+			assertProblemDetails(response);
+		}
+
+		/** Written to a socket, because HTTP clients do not let a caller choose the Host header. */
+		private String postWithHostHeader(String host, String body) throws IOException {
+			byte[] content = body.getBytes(StandardCharsets.UTF_8);
+			String head = "POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
+					.formatted(RESERVATIONS, host, content.length);
+			try (Socket socket = new Socket("localhost", port)) {
+				socket.getOutputStream().write(head.getBytes(StandardCharsets.UTF_8));
+				socket.getOutputStream().write(content);
+				return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+			}
 		}
 	}
 
@@ -371,58 +385,56 @@ class ReservationApiIntegrationTest {
 		@Test
 		void answersAnUnknownReservationIdWithProblemDetails() {
 			// Act
-			MvcTestResult result = mvc.get().uri("/api/reservations/{id}", UUID.randomUUID()).exchange();
+			HttpResponse<String> response = api.get(RESERVATIONS + "/" + UUID.randomUUID());
 
 			// Assert
-			assertThat(result)
-					.hasStatus(HttpStatus.NOT_FOUND)
-					.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+			assertThat(response.statusCode()).isEqualTo(404);
+			assertProblemDetails(response);
 		}
 	}
 
-	private static void assertBadRequest(MvcTestResult result) {
-		assertThat(result)
-				.hasStatus(HttpStatus.BAD_REQUEST)
-				.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+	private static void assertBadRequest(HttpResponse<String> response) {
+		assertThat(response.statusCode()).isEqualTo(400);
+		assertProblemDetails(response);
 	}
 
-	private static void assertNoCarAvailable(MvcTestResult result) {
-		assertThat(result)
-				.hasStatus(HttpStatus.CONFLICT)
-				.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
-		assertThat(result).bodyJson().extractingPath("$.status").isEqualTo(409);
-		assertThat(result).bodyJson().extractingPath("$.title").isEqualTo("No car available");
+	private static void assertNoCarAvailable(HttpResponse<String> response) {
+		assertThat(response.statusCode()).isEqualTo(409);
+		assertProblemDetails(response);
+		assertThat(JsonPath.<Integer>read(response.body(), "$.status")).isEqualTo(409);
+		assertThat(read(response, "$.title")).isEqualTo("No car available");
 	}
 
-	private MvcTestResult reserve(String carType, Instant start, int days) {
-		return post("""
+	private static void assertProblemDetails(HttpResponse<String> response) {
+		assertThat(response.headers().firstValue("Content-Type")).hasValue("application/problem+json");
+	}
+
+	private HttpResponse<String> reserve(String carType, Instant start, int days) {
+		return api.post(RESERVATIONS, """
 				{"carType": "%s", "customerEmail": "%s", "startAt": "%s", "days": %d}
 				""".formatted(carType, EMAIL, start, days));
 	}
 
 	/** Takes startAt as raw JSON, so a test can send a number or a malformed string. */
-	private MvcTestResult reserveStartingAt(String startAtJson) {
+	private HttpResponse<String> reserveStartingAt(String startAtJson) {
 		return reserveWith("startAt", startAtJson);
 	}
 
 	/** Sends a valid request with one field replaced by raw JSON. */
-	private MvcTestResult reserveWith(String field, String json) {
+	private HttpResponse<String> reserveWith(String field, String json) {
 		Map<String, String> fields = new LinkedHashMap<>();
 		fields.put("carType", "\"SEDAN\"");
 		fields.put("customerEmail", "\"" + EMAIL + "\"");
 		fields.put("startAt", "\"" + daysFromNow(10) + "\"");
 		fields.put("days", "1");
 		fields.put(field, json);
-		return post(fields.entrySet().stream()
+		return api.post(RESERVATIONS, fields.entrySet().stream()
 				.map(entry -> "\"%s\": %s".formatted(entry.getKey(), entry.getValue()))
 				.collect(Collectors.joining(", ", "{", "}")));
 	}
 
-	private MvcTestResult post(String body) {
-		return mvc.post().uri("/api/reservations")
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(body)
-				.exchange();
+	private Integer storedReservations() {
+		return jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class);
 	}
 
 	/** Relative to the real clock, on a whole minute, so the start is always a bookable one. */
@@ -430,7 +442,11 @@ class ReservationApiIntegrationTest {
 		return Instant.now().truncatedTo(ChronoUnit.MINUTES).plus(Duration.ofDays(days));
 	}
 
-	private static String read(MvcTestResult result, String path) throws UnsupportedEncodingException {
-		return JsonPath.read(result.getResponse().getContentAsString(), path);
+	private static String location(HttpResponse<String> response) {
+		return response.headers().firstValue("Location").orElseThrow();
+	}
+
+	private static String read(HttpResponse<String> response, String path) {
+		return JsonPath.read(response.body(), path);
 	}
 }

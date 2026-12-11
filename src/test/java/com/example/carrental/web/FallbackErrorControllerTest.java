@@ -2,44 +2,44 @@ package com.example.carrental.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import jakarta.servlet.RequestDispatcher;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.assertj.MockMvcTester;
-import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import java.net.http.HttpResponse;
 
-@SpringBootTest
-@AutoConfigureMockMvc
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class FallbackErrorControllerTest {
 
-	@Autowired
-	private MockMvcTester mvc;
+	@Value("${local.server.port}")
+	private int port;
+
+	private ApiClient api;
+
+	@BeforeEach
+	void connect() {
+		api = new ApiClient(port);
+	}
 
 	@Test
 	void answersADirectVisitWithNotFound() {
 		// Act
-		MvcTestResult result = mvc.get().uri("/error").exchange();
+		HttpResponse<String> response = api.get("/error");
 
 		// Assert
-		assertThat(result)
-				.hasStatus(HttpStatus.NOT_FOUND)
-				.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+		assertThat(response.statusCode()).isEqualTo(404);
+		assertThat(response.headers().firstValue("Content-Type")).hasValue("application/problem+json");
 	}
 
+	/** The server itself refuses TRACE and forwards the failure here. */
 	@Test
 	void keepsTheStatusOfAFailureTheServerForwards() {
 		// Act
-		MvcTestResult result = mvc.get().uri("/error")
-				.requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500)
-				.exchange();
+		HttpResponse<String> response = api.trace("/api/reservations");
 
 		// Assert
-		assertThat(result)
-				.hasStatus(HttpStatus.INTERNAL_SERVER_ERROR)
-				.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+		assertThat(response.statusCode()).isEqualTo(405);
+		assertThat(response.headers().firstValue("Content-Type")).hasValue("application/problem+json");
 	}
 }

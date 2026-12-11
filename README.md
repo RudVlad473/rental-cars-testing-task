@@ -54,7 +54,7 @@ HTTP/1.1 409
 | Reserve a car of a given type at a desired date and time for a given number of days | `POST /api/reservations` → [`ReservationService`](src/main/java/com/example/carrental/service/reservation/ReservationService.java), with the period modelled as [`RentalPeriodModel`](src/main/java/com/example/carrental/domain/reservation/RentalPeriodModel.java) | [`ReservationServiceTest`](src/test/java/com/example/carrental/service/reservation/ReservationServiceTest.java), [`RentalPeriodModelTest`](src/test/java/com/example/carrental/domain/reservation/RentalPeriodModelTest.java) |
 | Three types of cars: Sedan, SUV, van | [`CarTypeEnum`](src/main/java/com/example/carrental/domain/cartype/CarTypeEnum.java), enforced again by a database constraint | [`ReservationApiIntegrationTest`](src/test/java/com/example/carrental/web/reservation/ReservationApiIntegrationTest.java), [`CreateReservationRequestTest`](src/test/java/com/example/carrental/web/reservation/CreateReservationRequestTest.java) |
 | The number of cars of each type is limited | Fleet of 3 sedans, 2 SUVs, 1 van ([`data.sql`](src/main/resources/data.sql)); [`FleetAvailabilityPolicy`](src/main/java/com/example/carrental/domain/reservation/FleetAvailabilityPolicy.java) decides availability | [`FleetAvailabilityPolicyTest`](src/test/java/com/example/carrental/domain/reservation/FleetAvailabilityPolicyTest.java), [`ReservationConcurrencyTest`](src/test/java/com/example/carrental/service/reservation/ReservationConcurrencyTest.java) |
-| Unit tests prove the system satisfies the requirements | Unit tests for the domain, the service and the request's field rules, plus API and concurrency tests against the real database | `./mvnw verify` |
+| Unit tests prove the system satisfies the requirements | Unit tests for the domain and the request's field rules; service, API and concurrency tests against the running application. [Nothing is mocked](#testing) | `./mvnw verify` |
 | Object-oriented principles | Booking rules live in small domain objects with no framework dependency; web, service and persistence layers sit around them | [`domain/`](src/main/java/com/example/carrental/domain) |
 | Note known limitations and tradeoffs | [Below](#tradeoffs) | |
 
@@ -115,6 +115,12 @@ com.example.carrental
 `reservation` builds on `cartype`, never the other way round. The error handler sits directly in `web` because it applies to every controller.
 
 Two tables, `car_type` and `reservation`. The [data model](docs/data-model.md) has the diagram, the invariants, and the alternatives that were rejected.
+
+## Testing
+
+**Nothing is mocked.** Domain rules are plain objects and are tested directly. Everything else runs against the real application: real repositories on H2, a real server answering real HTTP, and the system clock. Mockito is excluded from the build, so a mock does not compile.
+
+The price is that service and API tests start the application, and cannot freeze time: the exact edges of the booking window are pinned in the domain test, where the current time is just an argument.
 
 ## Red-team testing
 
