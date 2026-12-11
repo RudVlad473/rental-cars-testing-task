@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import java.time.Instant;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class BookingWindowTest {
@@ -16,34 +17,62 @@ class BookingWindowTest {
 
 	private final BookingWindow window = BookingWindow.around(NOW);
 
-	@Test
-	void reachesFrom5MinutesAgoTo365DaysAhead() {
-		assertThat(window.earliest()).isEqualTo(EARLIEST);
-		assertThat(window.latest()).isEqualTo(LATEST);
+	@Nested
+	class Bounds {
+
+		@Test
+		void reachesFrom5MinutesAgoTo365DaysAhead() {
+			// Act
+			Instant earliest = window.earliest();
+			Instant latest = window.latest();
+
+			// Assert
+			assertThat(earliest).isEqualTo(EARLIEST);
+			assertThat(latest).isEqualTo(LATEST);
+		}
+
+		@Test
+		void admitsNow() {
+			// Act
+			boolean admitted = window.admits(NOW);
+
+			// Assert
+			assertThat(admitted).isTrue();
+		}
+
+		@Test
+		void includesItsEarliestInstantAndNothingBefore() {
+			// Act
+			boolean atTheBound = window.admits(EARLIEST);
+			boolean justBefore = window.admits(EARLIEST.minusNanos(1));
+
+			// Assert
+			assertThat(atTheBound).isTrue();
+			assertThat(justBefore).isFalse();
+		}
+
+		@Test
+		void includesItsLatestInstantAndNothingAfter() {
+			// Act
+			boolean atTheBound = window.admits(LATEST);
+			boolean justAfter = window.admits(LATEST.plusNanos(1));
+
+			// Assert
+			assertThat(atTheBound).isTrue();
+			assertThat(justAfter).isFalse();
+		}
 	}
 
-	@Test
-	void admitsNow() {
-		assertThat(window.admits(NOW)).isTrue();
-	}
+	@Nested
+	class Refusal {
 
-	@Test
-	void includesItsEarliestInstantAndNothingBefore() {
-		assertThat(window.admits(EARLIEST)).isTrue();
-		assertThat(window.admits(EARLIEST.minusNanos(1))).isFalse();
-	}
-
-	@Test
-	void includesItsLatestInstantAndNothingAfter() {
-		assertThat(window.admits(LATEST)).isTrue();
-		assertThat(window.admits(LATEST.plusNanos(1))).isFalse();
-	}
-
-	@Test
-	void namesBothBoundsWhenItRefusesAStart() {
-		assertThatExceptionOfType(InvalidReservationException.class)
-				.isThrownBy(() -> window.requireAdmits(LATEST.plusNanos(1)))
-				.withMessageContaining(EARLIEST.toString())
-				.withMessageContaining(LATEST.toString());
+		@Test
+		void namesBothBoundsWhenItRefusesAStart() {
+			// Act & Assert
+			assertThatExceptionOfType(InvalidReservationException.class)
+					.isThrownBy(() -> window.requireAdmits(LATEST.plusNanos(1)))
+					.withMessageContaining(EARLIEST.toString())
+					.withMessageContaining(LATEST.toString());
+		}
 	}
 }

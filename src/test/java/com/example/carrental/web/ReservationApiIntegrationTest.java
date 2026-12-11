@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -49,206 +50,329 @@ class ReservationApiIntegrationTest {
 		jdbc.update("DELETE FROM reservation");
 	}
 
-	@Test
-	void reservesACarAndReadsItBack() throws Exception {
-		Instant start = daysFromNow(10);
+	@Nested
+	class CreatingAndReadingBack {
 
-		MvcTestResult created = reserve("SEDAN", start, 3);
+		@Test
+		void reservesACarAndReadsItBack() throws Exception {
+			// Arrange
+			Instant start = daysFromNow(10);
 
-		assertThat(created).hasStatus(HttpStatus.CREATED);
-		String id = read(created, "$.id");
-		String location = created.getResponse().getHeader(HttpHeaders.LOCATION);
-		assertThat(location).startsWith("http://").endsWith("/api/reservations/" + id);
-		assertThat(created).bodyJson().extractingPath("$.carType").isEqualTo("SEDAN");
-		assertThat(created).bodyJson().extractingPath("$.customerEmail").isEqualTo(EMAIL);
-		assertThat(Instant.parse(read(created, "$.startAt"))).isEqualTo(start);
-		assertThat(Instant.parse(read(created, "$.endAt"))).isEqualTo(start.plus(Duration.ofHours(72)));
-		assertThat(created).bodyJson().extractingPath("$.days").isEqualTo(3);
+			// Act
+			MvcTestResult created = reserve("SEDAN", start, 3);
 
-		MvcTestResult fetched = mvc.get().uri(URI.create(location)).exchange();
+			// Assert
+			assertThat(created).hasStatus(HttpStatus.CREATED);
+			String id = read(created, "$.id");
+			String location = created.getResponse().getHeader(HttpHeaders.LOCATION);
+			assertThat(location).startsWith("http://").endsWith("/api/reservations/" + id);
+			assertThat(created).bodyJson().extractingPath("$.carType").isEqualTo("SEDAN");
+			assertThat(created).bodyJson().extractingPath("$.customerEmail").isEqualTo(EMAIL);
+			assertThat(Instant.parse(read(created, "$.startAt"))).isEqualTo(start);
+			assertThat(Instant.parse(read(created, "$.endAt"))).isEqualTo(start.plus(Duration.ofHours(72)));
+			assertThat(created).bodyJson().extractingPath("$.days").isEqualTo(3);
 
-		assertThat(fetched).hasStatusOk().bodyJson().extractingPath("$.id").isEqualTo(id);
-		assertThat(Instant.parse(read(fetched, "$.startAt"))).isEqualTo(start);
-		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class)).isEqualTo(1);
+			// Act: read it back
+			MvcTestResult fetched = mvc.get().uri(URI.create(location)).exchange();
+
+			// Assert: read it back
+			assertThat(fetched).hasStatusOk().bodyJson().extractingPath("$.id").isEqualTo(id);
+			assertThat(Instant.parse(read(fetched, "$.startAt"))).isEqualTo(start);
+			assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class)).isEqualTo(1);
+		}
 	}
 
-	@Test
-	void rejectsTheFourthSedanForTheSamePeriod() {
-		Instant start = daysFromNow(20);
-		for (int sedan = 1; sedan <= 3; sedan++) {
-			assertThat(reserve("SEDAN", start, 2)).hasStatus(HttpStatus.CREATED);
+	@Nested
+	class FleetLimit {
+
+		@Test
+		void rejectsTheFourthSedanForTheSamePeriod() {
+			// Arrange
+			Instant start = daysFromNow(20);
+			for (int sedan = 1; sedan <= 3; sedan++) {
+				assertThat(reserve("SEDAN", start, 2)).hasStatus(HttpStatus.CREATED);
+			}
+
+			// Act
+			MvcTestResult rejected = reserve("SEDAN", start, 2);
+
+			// Assert
+			assertNoCarAvailable(rejected);
+			assertThat(rejected).bodyText().doesNotContain(EMAIL);
+			assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class)).isEqualTo(3);
 		}
 
-		MvcTestResult rejected = reserve("SEDAN", start, 2);
+		@Test
+		void rejectsASecondVanForTheSamePeriod() {
+			// Arrange
+			Instant start = daysFromNow(30);
+			assertThat(reserve("VAN", start, 2)).hasStatus(HttpStatus.CREATED);
 
-		assertNoCarAvailable(rejected);
-		assertThat(rejected).bodyText().doesNotContain(EMAIL);
-		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class)).isEqualTo(3);
+			// Act
+			MvcTestResult rejected = reserve("VAN", start, 2);
+
+			// Assert
+			assertNoCarAvailable(rejected);
+		}
+
+		@Test
+		void acceptsAPickupAtTheInstantTheCarIsReturned() {
+			// Arrange
+			Instant start = daysFromNow(40);
+			assertThat(reserve("VAN", start, 1)).hasStatus(HttpStatus.CREATED);
+
+			// Act
+			MvcTestResult next = reserve("VAN", start.plus(Duration.ofDays(1)), 1);
+
+			// Assert
+			assertThat(next).hasStatus(HttpStatus.CREATED);
+		}
+
+		@Test
+		void judgesAvailabilityByPeakUseNotByTheNumberOfOverlappingReservations() {
+			// Arrange
+			Instant start = daysFromNow(50);
+			assertThat(reserve("SUV", start, 1)).hasStatus(HttpStatus.CREATED);
+			assertThat(reserve("SUV", start.plus(Duration.ofDays(2)), 1)).hasStatus(HttpStatus.CREATED);
+
+			// Act
+			// Overlaps both bookings above, but they never overlap each other: one of the two SUVs is free.
+			MvcTestResult spanningBoth = reserve("SUV", start, 3);
+
+			// Assert
+			assertThat(spanningBoth).hasStatus(HttpStatus.CREATED);
+
+			// Act: once the fleet is full
+			// Now both SUVs are taken on the first day.
+			MvcTestResult onTheFirstDay = reserve("SUV", start, 1);
+
+			// Assert: once the fleet is full
+			assertNoCarAvailable(onTheFirstDay);
+		}
 	}
 
-	@Test
-	void rejectsASecondVanForTheSamePeriod() {
-		Instant start = daysFromNow(30);
-		assertThat(reserve("VAN", start, 2)).hasStatus(HttpStatus.CREATED);
+	@Nested
+	class StartTimeFormat {
 
-		assertNoCarAvailable(reserve("VAN", start, 2));
+		@Test
+		void rejectsAStartTimeWithoutAnOffset() {
+			// Arrange
+			String withoutOffset = daysFromNow(10).toString().substring(0, 16);
+
+			// Act
+			MvcTestResult result = reserveStartingAt("\"" + withoutOffset + "\"");
+
+			// Assert
+			assertBadRequest(result);
+		}
+
+		@Test
+		void rejectsAStartTimeGivenAsANumber() {
+			// Act
+			MvcTestResult result = reserveStartingAt(Long.toString(daysFromNow(10).getEpochSecond()));
+
+			// Assert
+			assertBadRequest(result);
+		}
+
+		@Test
+		void rejectsAStartTimeGivenAsANumericString() {
+			// Act
+			MvcTestResult result = reserveStartingAt("\"" + daysFromNow(10).getEpochSecond() + "\"");
+
+			// Assert
+			assertBadRequest(result);
+		}
+
+		@Test
+		void rejectsAStartTimeWithSeconds() {
+			// Act
+			MvcTestResult result = reserveStartingAt("\"" + daysFromNow(10).plusSeconds(30) + "\"");
+
+			// Assert
+			assertBadRequest(result);
+			assertThat(result).bodyJson().extractingPath("$.title").isEqualTo("Invalid reservation request");
+			assertThat(result).bodyJson().extractingPath("$.detail").asString().contains("whole minute");
+		}
+
+		@Test
+		void rejectsAStartTimeWithAFractionOfASecond() {
+			// Act
+			MvcTestResult result = reserveStartingAt("\"" + daysFromNow(10).plusMillis(500) + "\"");
+
+			// Assert
+			assertBadRequest(result);
+		}
+
+		@Test
+		void storesAStartTimeWithAnOffsetAsTheSameInstantInUtc() throws Exception {
+			// Arrange
+			Instant start = daysFromNow(10);
+
+			// Act
+			MvcTestResult created = reserveStartingAt("\"" + start.atOffset(ZoneOffset.ofHours(2)) + "\"");
+
+			// Assert
+			assertThat(created).hasStatus(HttpStatus.CREATED);
+			assertThat(read(created, "$.startAt")).isEqualTo(start.toString());
+
+			// Act: read it back
+			String location = created.getResponse().getHeader(HttpHeaders.LOCATION);
+			MvcTestResult fetched = mvc.get().uri(URI.create(location)).exchange();
+
+			// Assert: read it back
+			assertThat(read(fetched, "$.startAt")).isEqualTo(start.toString());
+		}
+
+		@Test
+		void acceptsAStartTimeWrittenWithoutSeconds() {
+			// Arrange
+			String toTheMinute = daysFromNow(10).toString().substring(0, 16) + "Z";
+
+			// Act
+			MvcTestResult result = reserveStartingAt("\"" + toTheMinute + "\"");
+
+			// Assert
+			assertThat(result).hasStatus(HttpStatus.CREATED);
+		}
 	}
 
-	@Test
-	void acceptsAPickupAtTheInstantTheCarIsReturned() {
-		Instant start = daysFromNow(40);
+	@Nested
+	class BookingWindow {
 
-		assertThat(reserve("VAN", start, 1)).hasStatus(HttpStatus.CREATED);
-		assertThat(reserve("VAN", start.plus(Duration.ofDays(1)), 1)).hasStatus(HttpStatus.CREATED);
+		@Test
+		void rejectsAStartInThePast() {
+			// Act
+			MvcTestResult result = reserve("SEDAN", daysFromNow(-1), 1);
+
+			// Assert
+			assertBadRequest(result);
+		}
+
+		@Test
+		void acceptsAStartAFewMinutesAgo() {
+			// Arrange
+			Instant twoMinutesAgo = daysFromNow(0).minus(Duration.ofMinutes(2));
+
+			// Act
+			MvcTestResult result = reserve("SEDAN", twoMinutesAgo, 1);
+
+			// Assert
+			assertThat(result).hasStatus(HttpStatus.CREATED);
+		}
+
+		@Test
+		void rejectsAStartMoreThanAYearAhead() {
+			// Act
+			MvcTestResult result = reserve("SEDAN", daysFromNow(400), 1);
+
+			// Assert
+			assertBadRequest(result);
+		}
 	}
 
-	@Test
-	void judgesAvailabilityByPeakUseNotByTheNumberOfOverlappingReservations() {
-		Instant start = daysFromNow(50);
-		assertThat(reserve("SUV", start, 1)).hasStatus(HttpStatus.CREATED);
-		assertThat(reserve("SUV", start.plus(Duration.ofDays(2)), 1)).hasStatus(HttpStatus.CREATED);
+	@Nested
+	class RentalLength {
 
-		// Overlaps both bookings above, but they never overlap each other: one of the two SUVs is free.
-		assertThat(reserve("SUV", start, 3)).hasStatus(HttpStatus.CREATED);
+		@Test
+		void acceptsARentalOfOneDay() {
+			// Act
+			MvcTestResult result = reserve("SEDAN", daysFromNow(10), 1);
 
-		// Now both SUVs are taken on the first day.
-		assertNoCarAvailable(reserve("SUV", start, 1));
+			// Assert
+			assertThat(result).hasStatus(HttpStatus.CREATED);
+		}
+
+		@Test
+		void acceptsARentalOf365Days() throws Exception {
+			// Arrange
+			Instant start = daysFromNow(10);
+
+			// Act
+			MvcTestResult created = reserve("SEDAN", start, 365);
+
+			// Assert
+			assertThat(created).hasStatus(HttpStatus.CREATED);
+			assertThat(Instant.parse(read(created, "$.endAt"))).isEqualTo(start.plus(Duration.ofHours(8760)));
+		}
+
+		@Test
+		void rejectsAFractionalNumberOfDays() {
+			// Act
+			MvcTestResult result = reserveWith("days", "1.5");
+
+			// Assert
+			assertBadRequest(result);
+		}
 	}
 
-	@Test
-	void answersAnUnknownReservationIdWithProblemDetails() {
-		MvcTestResult result = mvc.get().uri("/api/reservations/{id}", UUID.randomUUID()).exchange();
+	@Nested
+	class RequestFieldValidation {
 
-		assertThat(result)
-				.hasStatus(HttpStatus.NOT_FOUND)
-				.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+		@Test
+		void acceptsAnEmailAsLongAsTheColumn() {
+			// Arrange
+			String longestEmail = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(61);
+			assertThat(longestEmail).hasSize(254);
+
+			// Act
+			MvcTestResult result = reserveWith("customerEmail", "\"" + longestEmail + "\"");
+
+			// Assert
+			assertThat(result).hasStatus(HttpStatus.CREATED);
+		}
+
+		/** Jackson would otherwise read a number as the position of an enum constant: 2 books a van. */
+		@ParameterizedTest
+		@ValueSource(strings = {"2", "\"2\""})
+		void rejectsACarTypeGivenAsANumber(String carTypeJson) {
+			// Act
+			MvcTestResult result = reserveWith("carType", carTypeJson);
+
+			// Assert
+			assertBadRequest(result);
+		}
+
+		@ParameterizedTest(name = "{0} = {1}")
+		@MethodSource("badFields")
+		void rejectsABadFieldAndNamesIt(String field, String json) {
+			// Act
+			MvcTestResult result = reserveWith(field, json);
+
+			// Assert
+			assertBadRequest(result);
+			assertThat(result).bodyJson().hasPath("$.errors." + field);
+		}
+
+		/** A field and the raw JSON to send for it; null leaves the field out. */
+		private static Stream<Arguments> badFields() {
+			// Well-formed, and one character longer than the column holds.
+			String longEmail = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(62);
+			return Stream.of(
+					arguments("days", "0"),
+					arguments("days", "366"),
+					arguments("days", null),
+					arguments("customerEmail", "\"not-an-email\""),
+					arguments("customerEmail", "\"  \""),
+					arguments("customerEmail", null),
+					arguments("customerEmail", "\"" + longEmail + "\""),
+					arguments("carType", null));
+		}
 	}
 
-	@Test
-	void rejectsAStartTimeWithoutAnOffset() {
-		String withoutOffset = daysFromNow(10).toString().substring(0, 16);
+	@Nested
+	class LookingUp {
 
-		assertBadRequest(reserveStartingAt("\"" + withoutOffset + "\""));
-	}
+		@Test
+		void answersAnUnknownReservationIdWithProblemDetails() {
+			// Act
+			MvcTestResult result = mvc.get().uri("/api/reservations/{id}", UUID.randomUUID()).exchange();
 
-	@Test
-	void rejectsAStartTimeGivenAsANumber() {
-		assertBadRequest(reserveStartingAt(Long.toString(daysFromNow(10).getEpochSecond())));
-	}
-
-	@Test
-	void rejectsAStartTimeGivenAsANumericString() {
-		assertBadRequest(reserveStartingAt("\"" + daysFromNow(10).getEpochSecond() + "\""));
-	}
-
-	@Test
-	void rejectsAStartTimeWithSeconds() {
-		MvcTestResult result = reserveStartingAt("\"" + daysFromNow(10).plusSeconds(30) + "\"");
-
-		assertBadRequest(result);
-		assertThat(result).bodyJson().extractingPath("$.title").isEqualTo("Invalid reservation request");
-		assertThat(result).bodyJson().extractingPath("$.detail").asString().contains("whole minute");
-	}
-
-	@Test
-	void rejectsAStartTimeWithAFractionOfASecond() {
-		assertBadRequest(reserveStartingAt("\"" + daysFromNow(10).plusMillis(500) + "\""));
-	}
-
-	@Test
-	void storesAStartTimeWithAnOffsetAsTheSameInstantInUtc() throws Exception {
-		Instant start = daysFromNow(10);
-
-		MvcTestResult created = reserveStartingAt("\"" + start.atOffset(ZoneOffset.ofHours(2)) + "\"");
-
-		assertThat(created).hasStatus(HttpStatus.CREATED);
-		assertThat(read(created, "$.startAt")).isEqualTo(start.toString());
-		String location = created.getResponse().getHeader(HttpHeaders.LOCATION);
-		MvcTestResult fetched = mvc.get().uri(URI.create(location)).exchange();
-		assertThat(read(fetched, "$.startAt")).isEqualTo(start.toString());
-	}
-
-	@Test
-	void acceptsAStartTimeWrittenWithoutSeconds() {
-		String toTheMinute = daysFromNow(10).toString().substring(0, 16) + "Z";
-
-		assertThat(reserveStartingAt("\"" + toTheMinute + "\"")).hasStatus(HttpStatus.CREATED);
-	}
-
-	@Test
-	void rejectsAStartInThePast() {
-		assertBadRequest(reserve("SEDAN", daysFromNow(-1), 1));
-	}
-
-	@Test
-	void acceptsAStartAFewMinutesAgo() {
-		Instant twoMinutesAgo = daysFromNow(0).minus(Duration.ofMinutes(2));
-
-		assertThat(reserve("SEDAN", twoMinutesAgo, 1)).hasStatus(HttpStatus.CREATED);
-	}
-
-	@Test
-	void rejectsAStartMoreThanAYearAhead() {
-		assertBadRequest(reserve("SEDAN", daysFromNow(400), 1));
-	}
-
-	@Test
-	void acceptsARentalOfOneDay() {
-		assertThat(reserve("SEDAN", daysFromNow(10), 1)).hasStatus(HttpStatus.CREATED);
-	}
-
-	@Test
-	void acceptsARentalOf365Days() throws Exception {
-		Instant start = daysFromNow(10);
-
-		MvcTestResult created = reserve("SEDAN", start, 365);
-
-		assertThat(created).hasStatus(HttpStatus.CREATED);
-		assertThat(Instant.parse(read(created, "$.endAt"))).isEqualTo(start.plus(Duration.ofHours(8760)));
-	}
-
-	@Test
-	void acceptsAnEmailAsLongAsTheColumn() {
-		String longestEmail = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(61);
-		assertThat(longestEmail).hasSize(254);
-
-		assertThat(reserveWith("customerEmail", "\"" + longestEmail + "\"")).hasStatus(HttpStatus.CREATED);
-	}
-
-	@Test
-	void rejectsAFractionalNumberOfDays() {
-		assertBadRequest(reserveWith("days", "1.5"));
-	}
-
-	/** Jackson would otherwise read a number as the position of an enum constant: 2 books a van. */
-	@ParameterizedTest
-	@ValueSource(strings = {"2", "\"2\""})
-	void rejectsACarTypeGivenAsANumber(String carTypeJson) {
-		assertBadRequest(reserveWith("carType", carTypeJson));
-	}
-
-	@ParameterizedTest(name = "{0} = {1}")
-	@MethodSource("badFields")
-	void rejectsABadFieldAndNamesIt(String field, String json) {
-		MvcTestResult result = reserveWith(field, json);
-
-		assertBadRequest(result);
-		assertThat(result).bodyJson().hasPath("$.errors." + field);
-	}
-
-	/** A field and the raw JSON to send for it; null leaves the field out. */
-	private static Stream<Arguments> badFields() {
-		// Well-formed, and one character longer than the column holds.
-		String longEmail = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(62);
-		return Stream.of(
-				arguments("days", "0"),
-				arguments("days", "366"),
-				arguments("days", null),
-				arguments("customerEmail", "\"not-an-email\""),
-				arguments("customerEmail", "\"  \""),
-				arguments("customerEmail", null),
-				arguments("customerEmail", "\"" + longEmail + "\""),
-				arguments("carType", null));
+			// Assert
+			assertThat(result)
+					.hasStatus(HttpStatus.NOT_FOUND)
+					.hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
+		}
 	}
 
 	private static void assertBadRequest(MvcTestResult result) {

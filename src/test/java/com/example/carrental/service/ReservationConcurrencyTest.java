@@ -45,6 +45,7 @@ class ReservationConcurrencyTest {
 
 	@RepeatedTest(5)
 	void givesTheLastVanToExactlyOneOfManySimultaneousRequests() throws Exception {
+		// Arrange
 		Instant start = Instant.now().truncatedTo(ChronoUnit.MINUTES).plus(Duration.ofDays(20));
 		CountDownLatch ready = new CountDownLatch(REQUESTS);
 		CountDownLatch go = new CountDownLatch(1);
@@ -62,8 +63,9 @@ class ReservationConcurrencyTest {
 				}));
 			}
 			assertThat(ready.await(30, TimeUnit.SECONDS)).isTrue();
-			go.countDown();
 
+			// Act
+			go.countDown();
 			for (Future<Reservation> request : requests) {
 				try {
 					request.get(30, TimeUnit.SECONDS);
@@ -81,6 +83,7 @@ class ReservationConcurrencyTest {
 			pool.shutdownNow();
 		}
 
+		// Assert
 		assertThat(booked).as("successful reservations").isEqualTo(1);
 		assertThat(refused).as("refused reservations").isEqualTo(REQUESTS - 1);
 		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservation WHERE car_type_code = 'VAN'", Integer.class))

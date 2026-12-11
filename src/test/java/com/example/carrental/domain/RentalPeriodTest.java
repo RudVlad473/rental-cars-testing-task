@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import java.time.Duration;
 import java.time.Instant;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -16,63 +17,100 @@ class RentalPeriodTest {
 
 	private static final Instant START = Instant.parse("2030-01-10T10:00:00Z");
 
-	@Test
-	void acceptsAStartOnAWholeMinute() {
-		assertThat(RentalPeriod.ofDays(START, 1).start()).isEqualTo(START);
+	@Nested
+	class StartTime {
+
+		@Test
+		void acceptsAStartOnAWholeMinute() {
+			// Act
+			RentalPeriod period = RentalPeriod.ofDays(START, 1);
+
+			// Assert
+			assertThat(period.start()).isEqualTo(START);
+		}
+
+		@ParameterizedTest
+		@CsvSource({"2030-01-10T10:00:30Z", "2030-01-10T10:00:00.000000001Z"})
+		void rejectsAStartWithSecondsOrFractions(Instant start) {
+			// Act & Assert
+			assertThatExceptionOfType(InvalidReservationException.class)
+					.isThrownBy(() -> RentalPeriod.ofDays(start, 1))
+					.withMessageContaining("whole minute");
+		}
 	}
 
-	@ParameterizedTest
-	@CsvSource({"2030-01-10T10:00:30Z", "2030-01-10T10:00:00.000000001Z"})
-	void rejectsAStartWithSecondsOrFractions(Instant start) {
-		assertThatExceptionOfType(InvalidReservationException.class)
-				.isThrownBy(() -> RentalPeriod.ofDays(start, 1))
-				.withMessageContaining("whole minute");
+	@Nested
+	class LengthInDays {
+
+		@ParameterizedTest
+		@CsvSource({
+				"2030-01-10T10:00:00Z, 1",
+				"2030-01-10T10:00:00Z, 2",
+				"2030-01-10T10:00:00Z, 30",
+				"2030-01-10T10:00:00Z, 365",
+				// The eve of a European daylight-saving change: UTC has none.
+				"2030-03-30T10:00:00Z, 1",
+				"2030-03-30T10:00:00Z, 2",
+				"2030-03-30T10:00:00Z, 30"})
+		void lastsExactly24HoursPerDay(Instant start, int days) {
+			// Act
+			RentalPeriod period = RentalPeriod.ofDays(start, days);
+
+			// Assert
+			assertThat(Duration.between(start, period.end())).isEqualTo(Duration.ofHours(24L * days));
+		}
+
+		@ParameterizedTest
+		@ValueSource(ints = {-1, 0, 366})
+		void rejectsARentalOutside1To365Days(int days) {
+			// Act & Assert
+			assertThatExceptionOfType(InvalidReservationException.class)
+					.isThrownBy(() -> RentalPeriod.ofDays(START, days))
+					.withMessageContaining("days");
+		}
 	}
 
-	@ParameterizedTest
-	@CsvSource({
-			"2030-01-10T10:00:00Z, 1",
-			"2030-01-10T10:00:00Z, 2",
-			"2030-01-10T10:00:00Z, 30",
-			"2030-01-10T10:00:00Z, 365",
-			// The eve of a European daylight-saving change: UTC has none.
-			"2030-03-30T10:00:00Z, 1",
-			"2030-03-30T10:00:00Z, 2",
-			"2030-03-30T10:00:00Z, 30"})
-	void lastsExactly24HoursPerDay(Instant start, int days) {
-		RentalPeriod period = RentalPeriod.ofDays(start, days);
+	@Nested
+	class Overlap {
 
-		assertThat(Duration.between(start, period.end())).isEqualTo(Duration.ofHours(24L * days));
+		@Test
+		void doesNotOverlapAPeriodItOnlyTouches() {
+			// Arrange
+			RentalPeriod first = RentalPeriod.ofDays(START, 1);
+			RentalPeriod next = RentalPeriod.ofDays(first.end(), 1);
+
+			// Act
+			boolean firstOverlapsNext = first.overlaps(next);
+			boolean nextOverlapsFirst = next.overlaps(first);
+
+			// Assert
+			assertThat(firstOverlapsNext).isFalse();
+			assertThat(nextOverlapsFirst).isFalse();
+		}
+
+		@Test
+		void overlapsAPeriodSharingOneMinute() {
+			// Arrange
+			RentalPeriod first = RentalPeriod.ofDays(START, 1);
+			RentalPeriod next = RentalPeriod.ofDays(first.end().minus(Duration.ofMinutes(1)), 1);
+
+			// Act
+			boolean firstOverlapsNext = first.overlaps(next);
+			boolean nextOverlapsFirst = next.overlaps(first);
+
+			// Assert
+			assertThat(firstOverlapsNext).isTrue();
+			assertThat(nextOverlapsFirst).isTrue();
+		}
 	}
 
-	@ParameterizedTest
-	@ValueSource(ints = {-1, 0, 366})
-	void rejectsARentalOutside1To365Days(int days) {
-		assertThatExceptionOfType(InvalidReservationException.class)
-				.isThrownBy(() -> RentalPeriod.ofDays(START, days))
-				.withMessageContaining("days");
-	}
+	@Nested
+	class Construction {
 
-	@Test
-	void doesNotOverlapAPeriodItOnlyTouches() {
-		RentalPeriod first = RentalPeriod.ofDays(START, 1);
-		RentalPeriod next = RentalPeriod.ofDays(first.end(), 1);
-
-		assertThat(first.overlaps(next)).isFalse();
-		assertThat(next.overlaps(first)).isFalse();
-	}
-
-	@Test
-	void overlapsAPeriodSharingOneMinute() {
-		RentalPeriod first = RentalPeriod.ofDays(START, 1);
-		RentalPeriod next = RentalPeriod.ofDays(first.end().minus(Duration.ofMinutes(1)), 1);
-
-		assertThat(first.overlaps(next)).isTrue();
-		assertThat(next.overlaps(first)).isTrue();
-	}
-
-	@Test
-	void cannotEndAtTheInstantItStarts() {
-		assertThatIllegalArgumentException().isThrownBy(() -> new RentalPeriod(START, START));
+		@Test
+		void cannotEndAtTheInstantItStarts() {
+			// Act & Assert
+			assertThatIllegalArgumentException().isThrownBy(() -> new RentalPeriod(START, START));
+		}
 	}
 }

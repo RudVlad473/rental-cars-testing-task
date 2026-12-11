@@ -25,6 +25,7 @@ import com.example.carrental.persistence.CarTypeRepository;
 import com.example.carrental.persistence.ReservationEntity;
 import com.example.carrental.persistence.ReservationRepository;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,71 +56,97 @@ class ReservationServiceTest {
 		service = new ReservationService(carTypes, reservations, clock);
 	}
 
-	@Test
-	void savesTheReservationWhenACarIsFree() {
-		givenSedanFleetOf(1);
-		givenOverlappingReservations(List.of());
-		when(reservations.save(any(ReservationEntity.class))).then(returnsFirstArg());
+	@Nested
+	class WhenACarIsFree {
 
-		Reservation reservation = service.reserve(CarType.SEDAN, EMAIL, START, 3);
+		@Test
+		void savesTheReservationWhenACarIsFree() {
+			// Arrange
+			givenSedanFleetOf(1);
+			givenOverlappingReservations(List.of());
+			when(reservations.save(any(ReservationEntity.class))).then(returnsFirstArg());
 
-		ArgumentCaptor<ReservationEntity> saved = ArgumentCaptor.forClass(ReservationEntity.class);
-		verify(reservations).save(saved.capture());
-		Reservation stored = saved.getValue().toDomain();
-		assertThat(stored.carType()).isEqualTo(CarType.SEDAN);
-		assertThat(stored.customerEmail()).isEqualTo(EMAIL);
-		assertThat(stored.period()).isEqualTo(new RentalPeriod(START, THREE_DAYS_LATER));
-		assertThat(reservation).isEqualTo(stored);
+			// Act
+			Reservation reservation = service.reserve(CarType.SEDAN, EMAIL, START, 3);
+
+			// Assert
+			ArgumentCaptor<ReservationEntity> saved = ArgumentCaptor.forClass(ReservationEntity.class);
+			verify(reservations).save(saved.capture());
+			Reservation stored = saved.getValue().toDomain();
+			assertThat(stored.carType()).isEqualTo(CarType.SEDAN);
+			assertThat(stored.customerEmail()).isEqualTo(EMAIL);
+			assertThat(stored.period()).isEqualTo(new RentalPeriod(START, THREE_DAYS_LATER));
+			assertThat(reservation).isEqualTo(stored);
+		}
+
+		@Test
+		void locksTheCarTypeBeforeReadingItsReservations() {
+			// Arrange
+			givenSedanFleetOf(1);
+			givenOverlappingReservations(List.of());
+			when(reservations.save(any(ReservationEntity.class))).then(returnsFirstArg());
+
+			// Act
+			service.reserve(CarType.SEDAN, EMAIL, START, 3);
+
+			// Assert
+			InOrder order = inOrder(carTypes, reservations);
+			order.verify(carTypes).findByCodeForUpdate("SEDAN");
+			order.verify(reservations).findOverlapping(CarType.SEDAN, START, THREE_DAYS_LATER);
+		}
 	}
 
-	@Test
-	void locksTheCarTypeBeforeReadingItsReservations() {
-		givenSedanFleetOf(1);
-		givenOverlappingReservations(List.of());
-		when(reservations.save(any(ReservationEntity.class))).then(returnsFirstArg());
+	@Nested
+	class WhenEveryCarIsTaken {
 
-		service.reserve(CarType.SEDAN, EMAIL, START, 3);
+		@Test
+		void rejectsWithoutSavingWhenEveryCarIsTaken() {
+			// Arrange
+			givenSedanFleetOf(1);
+			givenOverlappingReservations(List.of(
+					new ReservationEntity(CarType.SEDAN, "john@example.com", RentalPeriod.ofDays(START, 1))));
 
-		InOrder order = inOrder(carTypes, reservations);
-		order.verify(carTypes).findByCodeForUpdate("SEDAN");
-		order.verify(reservations).findOverlapping(CarType.SEDAN, START, THREE_DAYS_LATER);
+			// Act & Assert
+			assertThatExceptionOfType(NoCarAvailableException.class)
+					.isThrownBy(() -> service.reserve(CarType.SEDAN, EMAIL, START, 3));
+
+			// Assert
+			verify(reservations, never()).save(any());
+		}
 	}
 
-	@Test
-	void rejectsWithoutSavingWhenEveryCarIsTaken() {
-		givenSedanFleetOf(1);
-		givenOverlappingReservations(List.of(
-				new ReservationEntity(CarType.SEDAN, "john@example.com", RentalPeriod.ofDays(START, 1))));
+	@Nested
+	class BookingWindow {
 
-		assertThatExceptionOfType(NoCarAvailableException.class)
-				.isThrownBy(() -> service.reserve(CarType.SEDAN, EMAIL, START, 3));
+		@ParameterizedTest
+		@CsvSource({
+				"2030-01-01T11:55:00Z", // exactly 5 minutes ago
+				"2031-01-01T12:00:00Z"}) // exactly 365 days ahead
+		void acceptsAStartOnEitherEdgeOfTheBookingWindow(Instant start) {
+			// Arrange
+			givenSedanFleetOf(1);
+			when(reservations.save(any(ReservationEntity.class))).then(returnsFirstArg());
 
-		verify(reservations, never()).save(any());
-	}
+			// Act
+			service.reserve(CarType.SEDAN, EMAIL, start, 1);
 
-	@ParameterizedTest
-	@CsvSource({
-			"2030-01-01T11:55:00Z", // exactly 5 minutes ago
-			"2031-01-01T12:00:00Z"}) // exactly 365 days ahead
-	void acceptsAStartOnEitherEdgeOfTheBookingWindow(Instant start) {
-		givenSedanFleetOf(1);
-		when(reservations.save(any(ReservationEntity.class))).then(returnsFirstArg());
+			// Assert
+			verify(reservations).save(any(ReservationEntity.class));
+		}
 
-		service.reserve(CarType.SEDAN, EMAIL, start, 1);
+		@ParameterizedTest
+		@CsvSource({
+				"2030-01-01T11:54:00Z", // 6 minutes ago
+				"2031-01-01T12:01:00Z", // 365 days and a minute ahead
+				"2030-01-10T10:00:30Z"}) // not a whole minute
+		void rejectsABadStartBeforeTouchingTheDatabase(Instant start) {
+			// Act & Assert
+			assertThatExceptionOfType(InvalidReservationException.class)
+					.isThrownBy(() -> service.reserve(CarType.SEDAN, EMAIL, start, 1));
 
-		verify(reservations).save(any(ReservationEntity.class));
-	}
-
-	@ParameterizedTest
-	@CsvSource({
-			"2030-01-01T11:54:00Z", // 6 minutes ago
-			"2031-01-01T12:01:00Z", // 365 days and a minute ahead
-			"2030-01-10T10:00:30Z"}) // not a whole minute
-	void rejectsABadStartBeforeTouchingTheDatabase(Instant start) {
-		assertThatExceptionOfType(InvalidReservationException.class)
-				.isThrownBy(() -> service.reserve(CarType.SEDAN, EMAIL, start, 1));
-
-		verifyNoInteractions(carTypes, reservations);
+			// Assert
+			verifyNoInteractions(carTypes, reservations);
+		}
 	}
 
 	private void givenSedanFleetOf(int fleetSize) {
